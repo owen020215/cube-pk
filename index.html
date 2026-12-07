@@ -85,7 +85,7 @@
     .actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px }
     .actions button { max-width: 100%; overflow-wrap: anywhere }
 
-    #setup, #history, #stats {
+    #setup, #history, #stats, #results-menu {
       width: min(100%, 700px);
       margin: auto;
       padding: max(clamp(24px, 6vh, 54px), env(safe-area-inset-top))
@@ -99,6 +99,52 @@
     .page-heading .actions { justify-content: flex-end }
     .page-heading button { font-size: .875rem; background: transparent; color: var(--first); padding-inline: 8px }
     .page-heading h1 small { font-size: .5em; letter-spacing: 0 }
+    .page-title { display: flex; align-items: center; gap: 8px; min-width: 0 }
+    .home-nav {
+      width: 44px;
+      flex: 0 0 44px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      color: var(--first);
+    }
+    .home-nav::before {
+      content: '';
+      width: 22px;
+      height: 22px;
+      background: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11.5 12 4l9 7.5M5.5 10v9.5h4.25V14h4.5v5.5h4.25V10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11.5 12 4l9 7.5M5.5 10v9.5h4.25V14h4.5v5.5h4.25V10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    #home-page {
+      width: min(100%, 800px);
+      height: 100vh;
+      height: 100dvh;
+      margin: auto;
+      display: grid;
+      grid-template-rows: auto repeat(2, minmax(0, 1fr));
+      gap: clamp(8px, 2dvh, 14px);
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    }
+    #home-page header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px }
+    #home-page h1 { font-size: clamp(1.25rem, 5vw, 1.8rem) }
+    .home-tile {
+      width: 100%;
+      display: grid;
+      place-content: center;
+      gap: 5px;
+      border-radius: clamp(18px, 6vw, 30px);
+      font-size: clamp(2rem, 8vw, 4rem);
+      line-height: 1.1;
+      letter-spacing: -.035em;
+      color: white;
+    }
+    #home-play { background: #294ec8 }
+    #home-results { background: #107065 }
+    #home-resume { font-size: clamp(.875rem, 3.5vw, 1.05rem); letter-spacing: 0; opacity: .9 }
+    .results-links { display: grid; gap: 10px }
+    .results-links button { min-height: 68px; text-align: left; padding-inline: 18px; background: var(--surface); border-color: var(--line) }
     form, fieldset, label { display: grid; gap: 6px }
     form { gap: 14px }
     label { font-size: .875rem; font-weight: 600; color: var(--muted) }
@@ -139,6 +185,7 @@
     #demo-note { margin-bottom: 16px }
 
     #board {
+      position: relative;
       width: min(100%, 1100px);
       height: 100vh;
       height: 100dvh;
@@ -205,6 +252,15 @@
     #controls .actions button { padding-inline: 8px; font-size: .8125rem; border-radius: 10px }
     #controls .actions button:not(.primary) { background: var(--surface); border-color: var(--line) }
     #controls .actions button:not(.primary):hover:not(:disabled) { background: var(--hover) }
+    #board-home {
+      position: absolute;
+      z-index: 1;
+      top: max(10px, env(safe-area-inset-top));
+      left: max(10px, env(safe-area-inset-left));
+      background: var(--control);
+      border-color: var(--line);
+    }
+    .side-by-side #controls { padding-inline: 46px }
     #end-match { color: var(--muted) }
     .result { font-size: .8125rem; color: var(--muted) }
     .penalty { display: flex; justify-content: center }
@@ -326,9 +382,35 @@
   </style>
 </head>
 <body>
-  <section id="setup" aria-labelledby="setup-title">
+  <section id="home-page" aria-labelledby="home-title">
+    <header>
+      <h1 id="home-title">魔方 PK</h1>
+      <a class="demo-only demo-note" href="./">返回正式版</a>
+    </header>
+    <button id="home-play" class="home-tile primary" type="button">
+      <span>进入比赛</span>
+      <span id="home-resume" hidden>继续未结束的比赛</span>
+    </button>
+    <button id="home-results" class="home-tile primary" type="button">成绩</button>
+  </section>
+  <section id="results-menu" aria-labelledby="results-title" hidden>
     <div class="page-heading">
-      <h1 id="setup-title">魔方 PK</h1>
+      <div class="page-title">
+        <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+        <h1 id="results-title">成绩</h1>
+      </div>
+    </div>
+    <div class="results-links">
+      <button id="results-personal" type="button">个人成绩</button>
+      <button id="results-history" type="button">历史对局</button>
+    </div>
+  </section>
+  <section id="setup" aria-labelledby="setup-title" hidden>
+    <div class="page-heading">
+      <div class="page-title">
+        <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+        <h1 id="setup-title">比赛</h1>
+      </div>
       <div class="actions">
         <button id="open-stats" type="button">个人成绩</button>
         <button id="open-history" type="button">历史对局</button>
@@ -399,7 +481,10 @@
   </section>
   <section id="stats" aria-labelledby="stats-title" hidden>
     <div class="page-heading">
-      <h1 id="stats-title">个人成绩 <small class="demo-only demo-note">演示</small></h1>
+      <div class="page-title">
+        <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+        <h1 id="stats-title">个人成绩 <small class="demo-only demo-note">演示</small></h1>
+      </div>
       <button id="close-stats" type="button">返回</button>
     </div>
     <div class="columns" id="stats-filters">
@@ -424,7 +509,10 @@
     <button id="clear-stats" class="danger" type="button" hidden>清空该项目成绩</button>
   </section>
   <dialog id="clear-stats-dialog" aria-labelledby="clear-stats-title" aria-describedby="clear-stats-description">
-    <h2 id="clear-stats-title">清空该项目成绩？</h2>
+    <div class="page-title">
+      <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+      <h2 id="clear-stats-title">清空该项目成绩？</h2>
+    </div>
     <p id="clear-stats-description"></p>
     <div class="actions">
       <button id="cancel-clear-stats" type="button" autofocus>取消</button>
@@ -433,7 +521,10 @@
   </dialog>
   <section id="history" aria-labelledby="history-title" hidden>
     <div class="page-heading">
-      <h1 id="history-title">历史对局</h1>
+      <div class="page-title">
+        <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+        <h1 id="history-title">历史对局</h1>
+      </div>
       <button id="close-history" type="button">返回</button>
     </div>
     <p id="history-empty" hidden>还没有已确认的比赛成绩。</p>
@@ -459,6 +550,7 @@
       </label>
     </section>
     <header id="controls">
+      <button id="board-home" class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
       <div class="board-heading"><span id="match-summary" aria-label="比赛比分"></span> <span class="goal" id="goal-summary"></span></div>
       <div id="round-result" class="result" role="status" hidden></div>
       <div class="actions">
@@ -491,7 +583,10 @@
   </main>
   <dialog id="handicap-dialog" aria-labelledby="handicap-title">
     <form id="handicap-form">
-      <h2 id="handicap-title">本轮让秒</h2>
+      <div class="page-title">
+        <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+        <h2 id="handicap-title">本轮让秒</h2>
+      </div>
       <label>加时选手<select id="round-handicap-side"></select></label>
       <label>秒数<input id="round-handicap-seconds" type="number" min="0" step="0.01" inputmode="decimal" required></label>
       <div class="actions">
@@ -779,6 +874,13 @@
     const storageKey = storagePrefix + 'match-setup.v1';
     const historyKeyPrefix = storagePrefix + 'history.match.v1.';
     const statsResetPrefix = storagePrefix + 'stats-reset.v1.';
+    const homePage = document.querySelector('#home-page');
+    const homePlay = document.querySelector('#home-play');
+    const homeResume = document.querySelector('#home-resume');
+    const resultsMenu = document.querySelector('#results-menu');
+    const resultsPersonal = document.querySelector('#results-personal');
+    const resultsHistory = document.querySelector('#results-history');
+    const boardHome = document.querySelector('#board-home');
     const setup = document.querySelector('#setup');
     const historyPage = document.querySelector('#history');
     const historyList = document.querySelector('#history-list');
@@ -789,6 +891,7 @@
     const closeHistoryButton = document.querySelector('#close-history');
     const statsPage = document.querySelector('#stats');
     const openStatsButton = document.querySelector('#open-stats');
+    const closeStatsButton = document.querySelector('#close-stats');
     const statsFilters = document.querySelector('#stats-filters');
     const statsProfile = document.querySelector('#stats-profile');
     const statsEvent = document.querySelector('#stats-event');
@@ -821,6 +924,41 @@
       event: fieldset.querySelector('.event-select'),
       guest: index === 0 ? '选手 A' : '选手 B'
     }));
+    const pages = [homePage, setup, board, resultsMenu, statsPage, historyPage];
+    let currentPage = homePage;
+    let statsBack;
+    let historyBack;
+
+    function showPage(page, focus) {
+      currentPage = page;
+      for (const view of pages) view.hidden = view !== page;
+      window.scrollTo(0, 0);
+      focus?.focus({preventScroll: true});
+    }
+
+    function hasOpenMatch() {
+      return Boolean(matchId) && !matchFinished;
+    }
+
+    for (const button of document.querySelectorAll('.home-nav')) {
+      button.addEventListener('click', () => {
+        button.closest('dialog')?.close();
+        homeResume.hidden = !hasOpenMatch();
+        showPage(homePage, homePlay);
+      });
+    }
+    homePlay.addEventListener('click', () => {
+      if (hasOpenMatch()) {
+        showPage(board, boardHome);
+        render(performance.now());
+        return;
+      }
+      if (matchFinished) loadSetup();
+      showPage(setup, fields[0].profile);
+    });
+    document.querySelector('#home-results').addEventListener('click', () =>
+      showPage(resultsMenu, resultsPersonal)
+    );
 
     function seedDemoData() {
       const seedKey = storagePrefix + 'seed.v1';
@@ -952,7 +1090,6 @@
         : {side: 0, time: 0}
     };
 
-    let historyOpenedFromBoard = false;
     const historyDate = new Intl.DateTimeFormat('zh-CN', {dateStyle: 'medium', timeStyle: 'short'});
 
     function saveResults(nextRounds, nextScores, endedBy = null) {
@@ -1161,7 +1298,8 @@
       renderRollingAverages(times);
     }
 
-    openStatsButton.addEventListener('click', () => {
+    function openStats(click) {
+      statsBack = {page: currentPage, button: click.currentTarget};
       const profile = statsProfile.value || match.names[0];
       const event = statsEvent.value || match.events[0];
       statsProfile.replaceChildren(...profiles.map(name => new Option(name, name)));
@@ -1169,10 +1307,10 @@
       statsProfile.value = profiles.includes(profile) ? profile : profiles[0] ?? '';
       statsEvent.value = event;
       showPersonalStats();
-      setup.hidden = true;
-      statsPage.hidden = false;
-      document.querySelector('#close-stats').focus();
-    });
+      showPage(statsPage, closeStatsButton);
+    }
+    openStatsButton.addEventListener('click', openStats);
+    resultsPersonal.addEventListener('click', openStats);
     statsProfile.addEventListener('change', showPersonalStats);
     statsEvent.addEventListener('change', showPersonalStats);
     clearStatsButton.addEventListener('click', () => {
@@ -1194,11 +1332,7 @@
       updateRecommendation();
       statsEvent.focus();
     });
-    document.querySelector('#close-stats').addEventListener('click', () => {
-      statsPage.hidden = true;
-      setup.hidden = false;
-      openStatsButton.focus();
-    });
+    closeStatsButton.addEventListener('click', () => showPage(statsBack.page, statsBack.button));
 
     let recommendation = null;
     function updateRecommendation() {
@@ -1442,6 +1576,7 @@
           );
           button.addEventListener('click', () => {
             showHistoryDetail(record);
+            window.scrollTo(0, 0);
             closeHistoryButton.focus();
           });
           item.append(button);
@@ -1453,31 +1588,22 @@
       }
     }
 
-    function openHistory(fromBoard) {
-      historyOpenedFromBoard = fromBoard;
-      setup.hidden = true;
-      board.hidden = true;
-      historyPage.hidden = false;
+    function openHistory(event) {
+      historyBack = {page: currentPage, button: event.currentTarget};
       showHistoryList();
-      closeHistoryButton.focus();
+      showPage(historyPage, closeHistoryButton);
     }
 
-    openHistoryButton.addEventListener('click', () => openHistory(false));
-    matchHistoryButton.addEventListener('click', () => openHistory(true));
+    openHistoryButton.addEventListener('click', openHistory);
+    resultsHistory.addEventListener('click', openHistory);
+    matchHistoryButton.addEventListener('click', openHistory);
     closeHistoryButton.addEventListener('click', () => {
       if (!historyDetail.hidden) {
         showHistoryList();
         closeHistoryButton.focus();
         return;
       }
-      historyPage.hidden = true;
-      if (historyOpenedFromBoard) {
-        board.hidden = false;
-        matchHistoryButton.focus();
-      } else {
-        setup.hidden = false;
-        openHistoryButton.focus();
-      }
+      showPage(historyBack.page, historyBack.button);
     });
 
     function getHandicap(side, seconds) {
@@ -1733,19 +1859,13 @@
       board.classList.toggle('side-by-side', match.layout === 'side-by-side');
       document.querySelector('#goal-summary').textContent = (demoMode ? '演示 · ' : '') +
         (match.target === null ? '无目标分' : '先到 ' + match.target + ' 分');
-      setup.hidden = true;
-      board.hidden = false;
+      showPage(board, boardHome);
       startMatch();
-      editMatch.focus();
     });
 
     editMatch.addEventListener('click', () => {
-      scrambleRequest++;
-      resetRound();
       loadSetup();
-      board.hidden = true;
-      setup.hidden = false;
-      fields[0].profile.focus();
+      showPage(setup, fields[0].profile);
     });
     nextScramble.addEventListener('click', () => {
       if (matchFinished || scrambleState === 'loading' || (!isRoundIdle() && !roundConfirmed)) return;
