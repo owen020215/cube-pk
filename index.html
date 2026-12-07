@@ -891,12 +891,11 @@
       if (draft.some(Boolean)) recent.push({results: draft, winner: draft.every(Boolean) ? winnerOf(draft) : null, draft: true});
       for (const [side, column] of recentSides.entries()) {
         const previousTop = column.scrollTop;
-        const previousHeight = column.scrollHeight;
+        const followLatest = column.scrollHeight - column.clientHeight - previousTop <= 2;
         column.hidden = recent.length === 0;
         column.setAttribute('aria-label', playerName(side) + '本场成绩');
         const cells = document.createDocumentFragment();
-        for (let index = recent.length - 1; index >= 0; index--) {
-          const round = recent[index];
+        for (const [index, round] of recent.entries()) {
           const result = round.results[side];
           const time = result ? solveTime(result) : null;
           const label = time === null ? '—' : time === Infinity ? 'DNF'
@@ -909,7 +908,7 @@
           cells.append(cell);
         }
         column.replaceChildren(cells);
-        column.scrollTop = previousTop > 1 ? previousTop + column.scrollHeight - previousHeight : 0;
+        column.scrollTop = followLatest ? column.scrollHeight - column.clientHeight : previousTop;
       }
     }
 
