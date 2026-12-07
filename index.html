@@ -58,6 +58,37 @@
     .side-by-side .time { font-size: clamp(1.5rem, 8vw, 5rem) }
     .identity { display: grid; gap: 3px; overflow-wrap: anywhere }
     .event, .goal { color: #e0e9f6; font-size: .875rem }
+    .scramble {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px;
+      align-items: center;
+      text-align: left;
+    }
+    .scramble-code {
+      font: clamp(.75rem, 2.9vw, .95rem)/1.35 ui-monospace, monospace;
+      overflow-wrap: anywhere;
+    }
+    .scramble-image {
+      display: block;
+      width: 100%;
+      height: clamp(48px, 14dvh, 136px);
+      object-fit: contain;
+    }
+    @media (orientation: portrait) {
+      .side-by-side .scramble { grid-template-columns: minmax(0, 1fr); text-align: center }
+    }
+    @media (orientation: landscape) {
+      #board:not(.side-by-side) .pad {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+        align-items: center;
+      }
+      #board:not(.side-by-side) .scramble { grid-area: 1 / 2 / 4 / 3 }
+      #board:not(.side-by-side) .time { grid-column: 1 }
+      #board:not(.side-by-side) .status { grid-column: 1 }
+      #board:not(.side-by-side) .scramble-image { height: clamp(48px, 22dvh, 110px) }
+    }
+    .pad[data-state="running"] .scramble { visibility: hidden }
     #controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 6px 0 }
     button, select, input {
       font: inherit;
@@ -72,6 +103,7 @@
       touch-action: manipulation;
       cursor: pointer;
     }
+    button:disabled { opacity: .5; cursor: default }
     #setup {
       width: min(100%, 640px);
       margin: auto;
@@ -141,16 +173,25 @@
   <main id="board" hidden>
     <section class="pad" data-state="idle" aria-label="选手 A 计时区">
       <div class="identity"><strong class="player-name">选手 A</strong><span class="event">三阶</span></div>
+      <div class="scramble" aria-label="选手 A 的打乱">
+        <span class="scramble-code"></span>
+        <img class="scramble-image" alt="" hidden>
+      </div>
       <div class="time">0.00</div>
       <div class="status">长按准备</div>
     </section>
     <header id="controls">
       <span class="goal" id="goal-summary"></span>
       <button id="edit-match" type="button">设置</button>
+      <button id="next-scramble" type="button">新打乱</button>
       <button id="reset" type="button">重置本轮</button>
     </header>
     <section class="pad" data-state="idle" aria-label="选手 B 计时区">
       <div class="identity"><strong class="player-name">选手 B</strong><span class="event">三阶</span></div>
+      <div class="scramble" aria-label="选手 B 的打乱">
+        <span class="scramble-code"></span>
+        <img class="scramble-image" alt="" hidden>
+      </div>
       <div class="time">0.00</div>
       <div class="status">长按准备</div>
     </section>
@@ -159,10 +200,13 @@
     const holdDuration = 500;
     const board = document.querySelector('#board');
     const editMatch = document.querySelector('#edit-match');
+    const nextScramble = document.querySelector('#next-scramble');
     const players = Array.from(document.querySelectorAll('.pad'), pad => ({
       pad,
       time: pad.querySelector('.time'),
       status: pad.querySelector('.status'),
+      scrambleCode: pad.querySelector('.scramble-code'),
+      scrambleImage: pad.querySelector('.scramble-image'),
       state: 'idle',
       pointerId: null,
       heldAt: 0,
@@ -172,16 +216,20 @@
 
     let bothReady = false;
     let frame = null;
+    let scrambleState = 'loading';
+    let scrambleRequest = 0;
 
     function render(now) {
       board.dataset.bothReady = String(bothReady);
+      nextScramble.disabled = scrambleState === 'loading' ||
+        players.some(player => ['holding', 'ready', 'running'].includes(player.state));
       for (const player of players) {
         const elapsed = player.state === 'running'
           ? Math.max(0, now - player.startedAt) : player.elapsed;
         player.pad.dataset.state = player.state;
         player.time.textContent = (Math.floor(elapsed / 10) / 100).toFixed(2);
         player.status.textContent = {
-          idle: '长按准备',
+          idle: { loading: '准备打乱中', error: '点「重试打乱」继续', ready: '长按准备' }[scrambleState],
           holding: '继续长按',
           ready: bothReady ? '松手起表' : '等待对方就绪',
           running: '点一下停表',
@@ -240,7 +288,7 @@
       const { pad } = player;
 
       pad.addEventListener('pointerdown', event => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || scrambleState !== 'ready') return;
         if (player.state === 'running') {
           player.elapsed = Math.max(0, event.timeStamp - player.startedAt);
           player.state = 'stopped';
@@ -276,7 +324,18 @@
     }
 
     document.querySelector('#reset').addEventListener('click', resetRound);
-    const events = ['二阶', '三阶', '三阶单手', '四阶', '金字塔', '斜转', 'SQ‑1', 'FTO'];
+    const puzzlesByEvent = {
+      '二阶': { scramble: '222', puzzle: '2x2x2' },
+      '三阶': { scramble: '333', puzzle: '3x3x3' },
+      '三阶单手': { scramble: '333', puzzle: '3x3x3' },
+      '四阶': { scramble: '444', puzzle: '4x4x4' },
+      '金字塔': { scramble: 'pyram', puzzle: 'pyraminx' },
+      '斜转': { scramble: 'skewb', puzzle: 'skewb' },
+      'SQ‑1': { scramble: 'sq1', puzzle: 'square1' },
+      'FTO': { scramble: 'fto', puzzle: 'fto' }
+    };
+    const events = Object.keys(puzzlesByEvent);
+    const cubingBase = 'https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/';
     const storageKey = 'cube-pk.match-setup.v1';
     const setup = document.querySelector('#setup');
     const form = document.querySelector('#match-setup');
@@ -307,6 +366,68 @@
       target: Number.isInteger(saved?.target) && saved.target >= 1 && saved.target <= 50
         ? saved.target : null
     };
+
+    async function generateScrambles(eventNames) {
+      const [{randomScrambleForEvent}, {puzzles}, {ExperimentalSVGAnimator}] = await Promise.all([
+        import(cubingBase + 'scramble/index.js'),
+        import(cubingBase + 'puzzles/index.js'),
+        import(cubingBase + 'twisty/index.js')
+      ]);
+      const byPuzzle = new Map();
+      for (const eventName of eventNames) {
+        const {scramble, puzzle} = puzzlesByEvent[eventName];
+        if (byPuzzle.has(puzzle)) continue;
+        const loader = puzzles[puzzle];
+        byPuzzle.set(puzzle, (async () => {
+          const [alg, kpuzzle, svg] = await Promise.all([
+            randomScrambleForEvent(scramble), loader.kpuzzle(), loader.svg()
+          ]);
+          const renderer = new ExperimentalSVGAnimator(kpuzzle, svg);
+          renderer.drawPattern(kpuzzle.defaultPattern().applyAlg(alg));
+          const image = 'data:image/svg+xml;charset=utf-8,' +
+            encodeURIComponent(new XMLSerializer().serializeToString(renderer.svgElement));
+          return {formula: alg.toString(), image};
+        })());
+      }
+      return Promise.all(eventNames.map(eventName => byPuzzle.get(puzzlesByEvent[eventName].puzzle)));
+    }
+
+    async function loadScrambles() {
+      const request = ++scrambleRequest;
+      scrambleState = 'loading';
+      nextScramble.textContent = '新打乱';
+      for (const player of players) {
+        player.scrambleCode.textContent = '';
+        player.scrambleImage.hidden = true;
+        player.scrambleImage.removeAttribute('src');
+      }
+      resetRound();
+      let timeout;
+      try {
+        const scrambles = await Promise.race([
+          generateScrambles(match.events),
+          new Promise((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('Scramble generation timed out')), 20000);
+          })
+        ]);
+        if (request !== scrambleRequest) return;
+        for (const [index, player] of players.entries()) {
+          player.scrambleCode.textContent = scrambles[index].formula;
+          player.scrambleImage.src = scrambles[index].image;
+          player.scrambleImage.alt = match.events[index] + '打乱图';
+          player.scrambleImage.hidden = false;
+        }
+        scrambleState = 'ready';
+      } catch (error) {
+        if (request !== scrambleRequest) return;
+        console.error('Unable to load scrambles:', error);
+        scrambleState = 'error';
+        nextScramble.textContent = '重试打乱';
+      } finally {
+        clearTimeout(timeout);
+        if (request === scrambleRequest) render(performance.now());
+      }
+    }
 
     function updateNickname(field) {
       const adding = field.profile.value === 'new';
@@ -405,19 +526,21 @@
       board.classList.toggle('side-by-side', match.layout === 'side-by-side');
       document.querySelector('#goal-summary').textContent = match.target === null
         ? '无目标分' : '先到 ' + match.target + ' 分';
-      resetRound();
       setup.hidden = true;
       board.hidden = false;
+      loadScrambles();
       editMatch.focus();
     });
 
     editMatch.addEventListener('click', () => {
+      scrambleRequest++;
       resetRound();
       loadSetup();
       board.hidden = true;
       setup.hidden = false;
       fields[0].profile.focus();
     });
+    nextScramble.addEventListener('click', loadScrambles);
     loadSetup();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) cancelActiveRound();
