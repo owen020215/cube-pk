@@ -271,6 +271,62 @@
       border-color: var(--line);
     }
     .side-by-side #controls { padding-inline: 46px }
+    #board-options, #face-round-action, #recent-rounds { display: none }
+    #board:not(.side-by-side) {
+      gap: 0;
+      padding: 0;
+    }
+    #board:not(.side-by-side) .pad {
+      border-radius: 0;
+      padding-inline: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
+    }
+    #board:not(.side-by-side) .pad:first-child { padding-bottom: max(8px, env(safe-area-inset-top)) }
+    #board:not(.side-by-side) .pad:last-child { padding-bottom: max(8px, env(safe-area-inset-bottom)) }
+    #board:not(.side-by-side) #controls {
+      position: relative;
+      z-index: 2;
+      border-block: 1px solid var(--line);
+      padding-inline: max(5px, env(safe-area-inset-left), env(safe-area-inset-right));
+      gap: 0;
+    }
+    #board:not(.side-by-side) .board-heading { width: 100%; align-items: center; flex-wrap: nowrap; gap: 4px }
+    #board:not(.side-by-side) .score-info { flex: 1; min-width: 0; line-height: 1.15 }
+    #board:not(.side-by-side) #goal-summary { display: block; font-size: .6875rem }
+    #board:not(.side-by-side) #board-home { position: static }
+    #board:not(.side-by-side) :is(#board-options, #face-round-action) { display: inline-block; padding-inline: 6px; font-size: .8125rem }
+    #board-options { min-width: 44px }
+    #board[data-round-confirmed="true"][data-match-finished="false"]:not(.side-by-side) #round-result { display: none }
+    #board:not(.side-by-side) #board-actions {
+      display: none;
+      position: absolute;
+      inset: 100% 5px auto auto;
+      justify-self: end;
+      width: min(350px, 100%);
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    #board[data-tools-open="true"]:not(.side-by-side) #board-actions { display: flex }
+    #board:not(.side-by-side) :is(#confirm-round, #next-scramble):not([data-in-menu]) { display: none }
+    #board:not(.side-by-side) #recent-rounds {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      width: 100%;
+      max-width: 560px;
+      padding: 1px 0 4px;
+      font-size: .75rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .recent-side { display: grid; grid-template-columns: auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding-inline: 4px }
+    .recent-side::before { content: attr(data-side); align-self: center; font-weight: 750; color: var(--first) }
+    .recent-side + .recent-side { border-left: 1px solid var(--line) }
+    .recent-side + .recent-side::before { color: var(--second) }
+    .recent-time { overflow-wrap: anywhere; min-width: 0; padding: 2px 0; border-radius: 5px; background: var(--control); color: var(--ink) }
+    .recent-time[data-draft] { outline: 1px dashed var(--line); outline-offset: -1px }
+    .recent-time[data-winner] { color: white; background: linear-gradient(145deg, var(--play-start), var(--play-end)); font-weight: 780 }
+    .recent-side + .recent-side .recent-time[data-winner] { background: linear-gradient(145deg, var(--results-start), var(--results-end)) }
     #end-match { color: var(--muted) }
     .result { font-size: .8125rem; color: var(--muted) }
     .penalty { display: flex; justify-content: center }
@@ -574,14 +630,22 @@
       </label>
     </section>
     <header id="controls">
-      <button id="board-home" class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
-      <div class="board-heading"><span id="match-summary" aria-label="比赛比分"></span> <span class="goal" id="goal-summary"></span></div>
+      <div class="board-heading">
+        <button id="board-home" class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+        <div class="score-info"><span id="match-summary" aria-label="比赛比分"></span> <span class="goal" id="goal-summary"></span></div>
+        <button id="face-round-action" type="button" class="primary" hidden></button>
+        <button id="board-options" type="button" aria-label="对局选项" aria-controls="board-actions" aria-expanded="false">•••</button>
+      </div>
+      <div id="recent-rounds" aria-label="最近三轮成绩" aria-live="polite" hidden>
+        <div class="recent-side" data-side="A"></div><div class="recent-side" data-side="B"></div>
+      </div>
       <div id="round-result" class="result" role="status" hidden></div>
-      <div class="actions">
+      <div id="board-actions" class="actions">
         <button id="edit-match" type="button">设置</button>
         <button id="round-handicap" type="button">本轮让秒</button>
         <button id="next-scramble" type="button">新打乱</button>
-        <button id="reset" type="button">重置本轮</button>
+        <button id="delete-last-round" type="button" class="danger">删掉上一把</button>
+        <button id="reset" type="button" hidden>重开正在计时的这轮</button>
         <button id="confirm-round" type="button" class="primary" hidden>确认本轮</button>
         <button id="end-match" type="button">结束比赛</button>
         <button id="match-history" type="button" hidden>查看对局</button>
@@ -605,6 +669,17 @@
       </label>
     </section>
   </main>
+  <dialog id="delete-round-dialog" aria-labelledby="delete-round-title">
+    <div class="page-title">
+      <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+      <h2 id="delete-round-title">删掉上一把？</h2>
+    </div>
+    <p id="delete-round-note"></p>
+    <div class="actions">
+      <button id="cancel-delete-round" type="button" autofocus>取消</button>
+      <button id="confirm-delete-round" type="button" class="danger">删掉这轮</button>
+    </div>
+  </dialog>
   <dialog id="handicap-dialog" aria-labelledby="handicap-title">
     <form id="handicap-form">
       <div class="page-title">
@@ -625,6 +700,12 @@
     const editMatch = document.querySelector('#edit-match');
     const nextScramble = document.querySelector('#next-scramble');
     const resetButton = document.querySelector('#reset');
+    const deleteLastRoundButton = document.querySelector('#delete-last-round');
+    const deleteRoundDialog = document.querySelector('#delete-round-dialog');
+    const boardOptions = document.querySelector('#board-options');
+    const faceRoundAction = document.querySelector('#face-round-action');
+    const recentRounds = document.querySelector('#recent-rounds');
+    const recentSides = recentRounds.querySelectorAll('.recent-side');
     const confirmRoundButton = document.querySelector('#confirm-round');
     const endButton = document.querySelector('#end-match');
     const matchHistoryButton = document.querySelector('#match-history');
@@ -658,6 +739,8 @@
     let matchId;
     let matchStartedAt;
     let renderedStatsRounds;
+    let renderedRecentRounds;
+    let recentDraftKey;
 
     function playerName(index) {
       return match.names[index] || fields[index].guest;
@@ -749,6 +832,45 @@
       return extras.length ? '判胜 ' + formatTime(result.adjusted) + '（' + extras.join('、') + '）' : '已停表';
     }
 
+    function renderRecentRounds() {
+      const draft = roundConfirmed || matchFinished ? [] : players.map((player, index) =>
+        player.state === 'stopped' ? readResult(player, index) : null
+      );
+      const key = draft.map(result => result ? result.measured + ':' + result.penalty + ':' + result.handicap : '-').join('|');
+      if (renderedRecentRounds === rounds && key === recentDraftKey) return;
+      renderedRecentRounds = rounds;
+      recentDraftKey = key;
+      const recent = rounds.slice(-3);
+      if (draft.some(Boolean)) recent.push({results: draft, winner: draft.every(Boolean) ? winnerOf(draft) : null, draft: true});
+      const shown = recent.slice(-3);
+      recentRounds.hidden = shown.length === 0;
+      for (const [side, column] of recentSides.entries()) {
+        column.setAttribute('aria-label', playerName(side));
+        column.replaceChildren(...shown.map((round, index) => {
+          const result = round.results[side];
+          const time = result ? solveTime(result) : null;
+          const label = time === null ? '—' : time === Infinity ? 'DNF'
+            : formatTime(time) + (result.penalty === 'plus2' ? '+' : '');
+          const cell = historyElement('span', label, 'recent-time');
+          if (round.winner === side) cell.dataset.winner = '';
+          if (round.draft) cell.dataset.draft = '';
+          cell.setAttribute('aria-label', playerName(side) + ' 第 ' +
+            (rounds.length + (draft.some(Boolean) ? 1 : 0) - shown.length + index + 1) +
+            ' 轮 ' + displayStat(time) + (round.winner === side ? ' 获胜' : ''));
+          return cell;
+        }));
+      }
+    }
+
+    function canDeleteLastRound() {
+      return canConfirmRound() || (rounds.length > 0 && (isRoundIdle() || roundConfirmed || matchFinished));
+    }
+
+    function setBoardTools(open) {
+      board.dataset.toolsOpen = String(open);
+      boardOptions.setAttribute('aria-expanded', String(open));
+    }
+
     function renderMatchControls() {
       const idle = isRoundIdle();
       const reviewing = canConfirmRound();
@@ -761,7 +883,8 @@
       endButton.hidden = matchFinished;
       endButton.disabled = !idle && !roundConfirmed;
       matchHistoryButton.hidden = !matchFinished || rounds.length === 0;
-      resetButton.hidden = matchFinished || roundConfirmed;
+      resetButton.hidden = matchFinished || roundConfirmed || idle || reviewing;
+      deleteLastRoundButton.disabled = !canDeleteLastRound();
       roundHandicapButton.hidden = matchFinished || roundConfirmed || reviewing;
       roundHandicapButton.disabled = !idle;
       roundHandicapButton.textContent = roundHandicap.time
@@ -770,12 +893,19 @@
       nextScramble.hidden = matchFinished || reviewing;
       nextScramble.disabled = scrambleState === 'loading' || (!idle && !roundConfirmed);
       nextScramble.textContent = scrambleState === 'error' ? '重试打乱' : roundConfirmed ? '下一轮' : '新打乱';
+      nextScramble.toggleAttribute('data-in-menu', !roundConfirmed && scrambleState !== 'error');
+      faceRoundAction.hidden = matchFinished || (!reviewing && !roundConfirmed && scrambleState !== 'error');
+      faceRoundAction.disabled = !reviewing && nextScramble.disabled;
+      faceRoundAction.textContent = reviewing ? '确认本轮' : nextScramble.textContent;
+      board.dataset.roundConfirmed = String(roundConfirmed);
+      board.dataset.matchFinished = String(matchFinished);
     }
 
     function render(now) {
       board.dataset.bothReady = String(bothReady);
       renderMatchControls();
       renderRoundStats();
+      renderRecentRounds();
       for (const [index, player] of players.entries()) {
         const elapsed = player.state === 'running'
           ? Math.max(0, now - player.startedAt) : player.elapsed;
@@ -845,6 +975,7 @@
 
       pad.addEventListener('pointerdown', event => {
         if (event.button !== 0 || scrambleState !== 'ready' || matchFinished || roundConfirmed) return;
+        if (board.dataset.toolsOpen === 'true') setBoardTools(false);
         if (player.state === 'running') {
           player.elapsed = Math.max(0, event.timeStamp - player.startedAt);
           player.state = 'stopped';
@@ -881,6 +1012,14 @@
     }
 
     resetButton.addEventListener('click', resetRound);
+    boardOptions.addEventListener('click', () => setBoardTools(board.dataset.toolsOpen !== 'true'));
+    document.querySelector('#board-actions').addEventListener('click', event => {
+      if (event.target.closest('button')) setBoardTools(false);
+    });
+    faceRoundAction.addEventListener('click', () => {
+      if (canConfirmRound()) confirmRoundButton.click();
+      else nextScramble.click();
+    });
     const puzzlesByEvent = {
       '二阶': { scramble: '222', puzzle: '2x2x2' },
       '三阶': { scramble: '333', puzzle: '3x3x3' },
@@ -960,6 +1099,7 @@
     let pendingDeletion;
 
     function showPage(page, focus) {
+      setBoardTools(false);
       currentPage = page;
       for (const view of pages) view.hidden = view !== page;
       window.scrollTo(0, 0);
@@ -1672,6 +1812,7 @@
       if (historyBack?.page === board) historyBack = {page: resultsMenu, button: resultsHistory};
       if (currentPage === board) {
         if (handicapDialog.open) handicapDialog.close();
+        if (deleteRoundDialog.open) deleteRoundDialog.close();
         showPage(homePage, homePlay);
       }
     }
@@ -1748,7 +1889,7 @@
       roundResult.textContent = winner === null ? '比赛结束 · 平局' : '比赛结束 · ' + playerName(winner) + ' 获胜';
       roundResult.hidden = false;
       render(performance.now());
-      editMatch.focus();
+      (board.classList.contains('side-by-side') ? editMatch : boardOptions).focus();
     }
 
     confirmRoundButton.addEventListener('click', () => {
@@ -1770,7 +1911,48 @@
       roundResult.textContent = winner === null ? '本轮平局 · 双方 0 分' : playerName(winner) + ' 本轮 +1 分';
       roundResult.hidden = false;
       render(performance.now());
-      nextScramble.focus();
+      (board.classList.contains('side-by-side') ? nextScramble : faceRoundAction).focus();
+    });
+
+    const deleteRoundNote = document.querySelector('#delete-round-note');
+    deleteLastRoundButton.addEventListener('click', () => {
+      if (!canDeleteLastRound()) return;
+      deleteRoundNote.textContent = canConfirmRound()
+        ? '这轮还没确认，删除后可以用当前打乱重来。'
+        : '第 ' + rounds.length + ' 轮的双方成绩和所得分数将被删除。' +
+          (matchFinished ? '比赛会重新打开。' : '');
+      deleteRoundDialog.showModal();
+    });
+    document.querySelector('#cancel-delete-round').addEventListener('click', () => deleteRoundDialog.close());
+    document.querySelector('#confirm-delete-round').addEventListener('click', () => {
+      if (!deleteRoundDialog.open || !canDeleteLastRound()) return;
+      if (!canConfirmRound()) {
+        const remaining = rounds.slice(0, -1);
+        const nextScores = [...scores];
+        const {winner} = rounds.at(-1);
+        if (winner !== null) nextScores[winner]--;
+        try {
+          if (remaining.length) {
+            if (!saveResults(remaining, nextScores)) {
+              deleteRoundNote.textContent = '更新失败，请检查浏览器存储权限后重试。';
+              return;
+            }
+          } else {
+            localStorage.removeItem(historyKeyPrefix + matchId);
+          }
+        } catch {
+          deleteRoundNote.textContent = '更新失败，请检查浏览器存储权限后重试。';
+          return;
+        }
+        rounds = remaining;
+        scores = nextScores;
+        roundConfirmed = false;
+        matchFinished = false;
+        updateRecommendation();
+      }
+      deleteRoundDialog.close();
+      resetRound();
+      (board.classList.contains('side-by-side') ? boardHome : boardOptions).focus();
     });
 
     endButton.addEventListener('click', () => {
