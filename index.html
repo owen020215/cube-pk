@@ -7,6 +7,7 @@
   <title>魔方 PK · 双人计时</title>
   <style>
     * { box-sizing: border-box }
+    [hidden] { display: none !important }
     body {
       margin: 0;
       background: #111823;
@@ -29,7 +30,8 @@
     .side-by-side header { grid-area: 1 / 1 / 2 / -1 }
     .pad {
       display: grid;
-      place-content: center;
+      place-content: center stretch;
+      padding: 8px;
       text-align: center;
       gap: 6px;
       border-radius: 16px;
@@ -54,31 +56,101 @@
       line-height: 1;
     }
     .side-by-side .time { font-size: clamp(1.5rem, 8vw, 5rem) }
-    header { display: flex; justify-content: center; gap: 8px; padding: 6px 0 }
-    button {
+    .identity { display: grid; gap: 3px; overflow-wrap: anywhere }
+    .event, .goal { color: #e0e9f6; font-size: .875rem }
+    #controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 6px 0 }
+    button, select, input {
       font: inherit;
       color: inherit;
       background: #293647;
       border: 1px solid #59708a;
       border-radius: 8px;
-      padding: 9px 12px;
-      touch-action: manipulation;
+      min-height: 44px;
+      padding: 8px 12px;
     }
+    button {
+      touch-action: manipulation;
+      cursor: pointer;
+    }
+    #setup {
+      width: min(100%, 640px);
+      margin: auto;
+      padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    h1 { font-size: clamp(1.6rem, 6vw, 2.2rem); margin: 0 0 16px }
+    form, fieldset, label { display: grid; gap: 8px }
+    form { gap: 16px }
+    fieldset {
+      min-width: 0;
+      margin: 0;
+      padding: 12px;
+      border: 1px solid #59708a;
+      border-radius: 12px;
+      background: #192840;
+    }
+    fieldset:last-child { background: #302439 }
+    legend { padding: 0 6px; font-weight: 700 }
+    .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+    select, input { width: 100%; min-width: 0 }
+    .primary { background: #a8e7bf; color: #11261b; font-weight: 700; border-color: #a8e7bf }
+    #setup-error { color: #ffd095; margin: 0 }
   </style>
 </head>
 <body>
-  <main id="board">
+  <section id="setup" aria-labelledby="setup-title">
+    <h1 id="setup-title">魔方 PK</h1>
+    <form id="match-setup">
+      <div class="columns">
+        <fieldset>
+          <legend>选手 A</legend>
+          <label>选手<select class="profile"></select></label>
+          <label class="new-profile" hidden>昵称<input class="nickname" maxlength="20" autocomplete="off"></label>
+          <label>项目<select class="event-select"></select></label>
+        </fieldset>
+        <fieldset>
+          <legend>选手 B</legend>
+          <label>选手<select class="profile"></select></label>
+          <label class="new-profile" hidden>昵称<input class="nickname" maxlength="20" autocomplete="off"></label>
+          <label>项目<select class="event-select"></select></label>
+        </fieldset>
+      </div>
+      <div class="columns">
+        <label>布局
+          <select id="match-layout">
+            <option value="face-to-face">面对面</option>
+            <option value="side-by-side">并排</option>
+          </select>
+        </label>
+        <label>目标分
+          <select id="match-goal">
+            <option value="unlimited">无上限</option>
+            <option value="11">先到 11 分</option>
+            <option value="21">先到 21 分</option>
+            <option value="custom">自定义</option>
+          </select>
+        </label>
+      </div>
+      <label id="custom-goal-label" hidden>自定义目标分（1–50）
+        <input id="custom-goal" type="number" min="1" max="50" step="1" inputmode="numeric">
+      </label>
+      <p id="setup-error" role="alert" hidden></p>
+      <button class="primary" type="submit">进入计时</button>
+    </form>
+  </section>
+  <main id="board" hidden>
     <section class="pad" data-state="idle" aria-label="选手 A 计时区">
-      <span>选手 A</span>
+      <div class="identity"><strong class="player-name">选手 A</strong><span class="event">三阶</span></div>
       <div class="time">0.00</div>
       <div class="status">长按准备</div>
     </section>
-    <header>
-      <button id="layout" type="button" aria-pressed="false">并排布局</button>
+    <header id="controls">
+      <span class="goal" id="goal-summary"></span>
+      <button id="edit-match" type="button">设置</button>
       <button id="reset" type="button">重置本轮</button>
     </header>
     <section class="pad" data-state="idle" aria-label="选手 B 计时区">
-      <span>选手 B</span>
+      <div class="identity"><strong class="player-name">选手 B</strong><span class="event">三阶</span></div>
       <div class="time">0.00</div>
       <div class="status">长按准备</div>
     </section>
@@ -86,7 +158,7 @@
   <script>
     const holdDuration = 500;
     const board = document.querySelector('#board');
-    const layout = document.querySelector('#layout');
+    const editMatch = document.querySelector('#edit-match');
     const players = Array.from(document.querySelectorAll('.pad'), pad => ({
       pad,
       time: pad.querySelector('.time'),
@@ -204,12 +276,149 @@
     }
 
     document.querySelector('#reset').addEventListener('click', resetRound);
-    layout.addEventListener('click', () => {
-      cancelActiveRound();
-      const sideBySide = board.classList.toggle('side-by-side');
-      layout.setAttribute('aria-pressed', sideBySide);
-      layout.textContent = sideBySide ? '面对面布局' : '并排布局';
+    const events = ['二阶', '三阶', '三阶单手', '四阶', '金字塔', '斜转', 'SQ‑1', 'FTO'];
+    const storageKey = 'cube-pk.match-setup.v1';
+    const setup = document.querySelector('#setup');
+    const form = document.querySelector('#match-setup');
+    const layout = document.querySelector('#match-layout');
+    const goal = document.querySelector('#match-goal');
+    const customGoal = document.querySelector('#custom-goal');
+    const errorMessage = document.querySelector('#setup-error');
+    const fields = Array.from(form.querySelectorAll('fieldset'), (fieldset, index) => ({
+      profile: fieldset.querySelector('.profile'),
+      nickname: fieldset.querySelector('.nickname'),
+      event: fieldset.querySelector('.event-select'),
+      guest: index === 0 ? '选手 A' : '选手 B'
+    }));
+
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(storageKey));
+    } catch {
+      saved = null;
+    }
+    let profiles = Array.isArray(saved?.profiles)
+      ? saved.profiles.filter(name => typeof name === 'string' && name.trim() && name.length <= 20)
+      : [];
+    let match = {
+      names: fields.map((_, index) => profiles.includes(saved?.names?.[index]) ? saved.names[index] : ''),
+      events: fields.map((_, index) => events.includes(saved?.events?.[index]) ? saved.events[index] : '三阶'),
+      layout: saved?.layout === 'side-by-side' ? 'side-by-side' : 'face-to-face',
+      target: Number.isInteger(saved?.target) && saved.target >= 1 && saved.target <= 50
+        ? saved.target : null
+    };
+
+    function updateNickname(field) {
+      const adding = field.profile.value === 'new';
+      field.nickname.closest('label').hidden = !adding;
+      field.nickname.required = adding;
+      field.nickname.setCustomValidity('');
+    }
+
+    function updateGoal() {
+      const custom = goal.value === 'custom';
+      customGoal.closest('label').hidden = !custom;
+      customGoal.required = custom;
+      customGoal.disabled = !custom;
+    }
+
+    function loadSetup() {
+      for (const [index, field] of fields.entries()) {
+        field.profile.replaceChildren(
+          new Option(field.guest + '（访客）', ''),
+          ...profiles.map(name => new Option(name, 'profile:' + name)),
+          new Option('新增选手…', 'new')
+        );
+        field.profile.value = match.names[index] ? 'profile:' + match.names[index] : '';
+        field.nickname.value = '';
+        field.event.value = match.events[index];
+        updateNickname(field);
+      }
+      layout.value = match.layout;
+      goal.value = match.target === null ? 'unlimited'
+        : [11, 21].includes(match.target) ? String(match.target) : 'custom';
+      customGoal.value = match.target ?? '';
+      updateGoal();
+      errorMessage.hidden = true;
+    }
+
+    for (const field of fields) {
+      field.event.replaceChildren(...events.map(event => new Option(event, event)));
+      field.profile.addEventListener('change', () => {
+        updateNickname(field);
+        errorMessage.hidden = true;
+        if (field.profile.value === 'new') field.nickname.focus();
+      });
+      field.nickname.addEventListener('input', () => {
+        field.nickname.setCustomValidity('');
+        errorMessage.hidden = true;
+      });
+    }
+    goal.addEventListener('change', updateGoal);
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const nextProfiles = [...profiles];
+      const names = [];
+      for (const field of fields) {
+        const adding = field.profile.value === 'new';
+        let name = adding ? field.nickname.value.trim() : field.profile.value.slice('profile:'.length);
+        if (adding && !name) {
+          field.nickname.setCustomValidity('请输入昵称');
+          field.nickname.reportValidity();
+          return;
+        }
+        if (name) {
+          name = nextProfiles.find(existing => existing.toLowerCase() === name.toLowerCase()) ?? name;
+          if (names.includes(name)) {
+            errorMessage.textContent = '请为两边选择不同的选手。';
+            errorMessage.hidden = false;
+            field.profile.focus();
+            return;
+          }
+          if (!nextProfiles.includes(name)) nextProfiles.push(name);
+        }
+        names.push(name);
+      }
+      const nextMatch = {
+        names,
+        events: fields.map(field => field.event.value),
+        layout: layout.value,
+        target: goal.value === 'unlimited' ? null
+          : goal.value === 'custom' ? customGoal.valueAsNumber : Number(goal.value)
+      };
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({profiles: nextProfiles, ...nextMatch}));
+      } catch {
+        errorMessage.textContent = '此浏览器目前无法保存设置和选手。请允许本地存储后再试。';
+        errorMessage.hidden = false;
+        return;
+      }
+      profiles = nextProfiles;
+      match = nextMatch;
+      for (const [index, player] of players.entries()) {
+        const name = match.names[index] || fields[index].guest;
+        player.pad.querySelector('.player-name').textContent = name;
+        player.pad.querySelector('.event').textContent = match.events[index];
+        player.pad.setAttribute('aria-label', name + ' 计时区');
+      }
+      board.classList.toggle('side-by-side', match.layout === 'side-by-side');
+      document.querySelector('#goal-summary').textContent = match.target === null
+        ? '无目标分' : '先到 ' + match.target + ' 分';
+      resetRound();
+      setup.hidden = true;
+      board.hidden = false;
+      editMatch.focus();
     });
+
+    editMatch.addEventListener('click', () => {
+      resetRound();
+      loadSetup();
+      board.hidden = true;
+      setup.hidden = false;
+      fields[0].profile.focus();
+    });
+    loadSetup();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) cancelActiveRound();
     });
