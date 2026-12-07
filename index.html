@@ -89,7 +89,22 @@
       #board:not(.side-by-side) .scramble-image { height: clamp(48px, 22dvh, 110px) }
     }
     .pad[data-state="running"] .scramble { visibility: hidden }
-    #controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 6px 0 }
+    #controls { display: grid; gap: 4px; padding: 6px 0; text-align: center }
+    .actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px }
+    .actions button { padding-inline: 8px; font-size: .875rem; max-width: 100%; overflow-wrap: anywhere }
+    #match-summary { font-weight: 700 }
+    .result { font-size: .875rem }
+    .penalty { display: flex; justify-content: center }
+    .penalty select { width: auto; max-width: 100%; font-size: .875rem }
+    dialog {
+      width: min(90vw, 420px);
+      border: 1px solid #59708a;
+      border-radius: 12px;
+      background: #192840;
+      color: inherit;
+    }
+    dialog::backdrop { background: #0009 }
+    dialog h2 { margin: 0; font-size: 1.2rem }
     button, select, input {
       font: inherit;
       color: inherit;
@@ -166,6 +181,17 @@
       <label id="custom-goal-label" hidden>自定义目标分（1–50）
         <input id="custom-goal" type="number" min="1" max="50" step="1" inputmode="numeric">
       </label>
+      <div class="columns">
+        <label>全场让秒
+          <select id="default-handicap-side">
+            <option value="0">给选手 A 加时</option>
+            <option value="1">给选手 B 加时</option>
+          </select>
+        </label>
+        <label>秒数
+          <input id="default-handicap-seconds" type="number" min="0" step="0.01" inputmode="decimal" value="0" required>
+        </label>
+      </div>
       <p id="setup-error" role="alert" hidden></p>
       <button class="primary" type="submit">进入计时</button>
     </form>
@@ -179,12 +205,23 @@
       </div>
       <div class="time">0.00</div>
       <div class="status">长按准备</div>
+      <label class="penalty" hidden>
+        <select aria-label="选手 A 罚时">
+          <option value="none">有效成绩</option><option value="plus2">+2</option><option value="dnf">DNF</option>
+        </select>
+      </label>
     </section>
     <header id="controls">
-      <span class="goal" id="goal-summary"></span>
-      <button id="edit-match" type="button">设置</button>
-      <button id="next-scramble" type="button">新打乱</button>
-      <button id="reset" type="button">重置本轮</button>
+      <div><span id="match-summary" aria-label="比赛比分"></span> <span class="goal" id="goal-summary"></span></div>
+      <div id="round-result" class="result" role="status" hidden></div>
+      <div class="actions">
+        <button id="edit-match" type="button">设置</button>
+        <button id="round-handicap" type="button">本轮让秒</button>
+        <button id="next-scramble" type="button">新打乱</button>
+        <button id="reset" type="button">重置本轮</button>
+        <button id="confirm-round" type="button" class="primary" hidden>确认本轮</button>
+        <button id="end-match" type="button">结束比赛</button>
+      </div>
     </header>
     <section class="pad" data-state="idle" aria-label="选手 B 计时区">
       <div class="identity"><strong class="player-name">选手 B</strong><span class="event">三阶</span></div>
@@ -194,19 +231,42 @@
       </div>
       <div class="time">0.00</div>
       <div class="status">长按准备</div>
+      <label class="penalty" hidden>
+        <select aria-label="选手 B 罚时">
+          <option value="none">有效成绩</option><option value="plus2">+2</option><option value="dnf">DNF</option>
+        </select>
+      </label>
     </section>
   </main>
+  <dialog id="handicap-dialog" aria-labelledby="handicap-title">
+    <form id="handicap-form">
+      <h2 id="handicap-title">本轮让秒</h2>
+      <label>加时选手<select id="round-handicap-side"></select></label>
+      <label>秒数<input id="round-handicap-seconds" type="number" min="0" step="0.01" inputmode="decimal" required></label>
+      <div class="actions">
+        <button id="cancel-handicap" type="button">取消</button>
+        <button type="submit" class="primary">应用到本轮</button>
+      </div>
+    </form>
+  </dialog>
   <script>
     const holdDuration = 500;
     const board = document.querySelector('#board');
     const editMatch = document.querySelector('#edit-match');
     const nextScramble = document.querySelector('#next-scramble');
+    const resetButton = document.querySelector('#reset');
+    const confirmRoundButton = document.querySelector('#confirm-round');
+    const endButton = document.querySelector('#end-match');
+    const roundHandicapButton = document.querySelector('#round-handicap');
+    const matchSummary = document.querySelector('#match-summary');
+    const roundResult = document.querySelector('#round-result');
     const players = Array.from(document.querySelectorAll('.pad'), pad => ({
       pad,
       time: pad.querySelector('.time'),
       status: pad.querySelector('.status'),
       scrambleCode: pad.querySelector('.scramble-code'),
       scrambleImage: pad.querySelector('.scramble-image'),
+      penalty: pad.querySelector('.penalty select'),
       state: 'idle',
       pointerId: null,
       heldAt: 0,
@@ -218,22 +278,92 @@
     let frame = null;
     let scrambleState = 'loading';
     let scrambleRequest = 0;
+    let rounds = [];
+    let scores = [0, 0];
+    let roundConfirmed = false;
+    let matchFinished = false;
+    let roundHandicap = {side: 0, time: 0};
+
+    function playerName(index) {
+      return match.names[index] || fields[index].guest;
+    }
+
+    function formatTime(hundredths) {
+      return (hundredths / 100).toFixed(2);
+    }
+
+    function isRoundIdle() {
+      return players.every(player => player.state === 'idle');
+    }
+
+    function canConfirmRound() {
+      return !roundConfirmed && !matchFinished && players.every(player => player.state === 'stopped');
+    }
+
+    function readResult(player, index) {
+      const measured = Math.floor(player.elapsed / 10);
+      const penalty = player.penalty.value;
+      const handicap = roundHandicap.side === index ? roundHandicap.time : 0;
+      return {
+        scramble: player.scrambleCode.textContent,
+        measured,
+        penalty,
+        handicap,
+        adjusted: penalty === 'dnf' ? null : measured + (penalty === 'plus2' ? 200 : 0) + handicap
+      };
+    }
+
+    function winnerOf([a, b]) {
+      if (a.adjusted === b.adjusted) return null;
+      if (b.adjusted === null || (a.adjusted !== null && a.adjusted < b.adjusted)) return 0;
+      return 1;
+    }
+
+    function describeResult(result) {
+      if (result.adjusted === null) return 'DNF';
+      const extras = [];
+      if (result.penalty === 'plus2') extras.push('罚时 2 秒');
+      if (result.handicap) extras.push('让 ' + formatTime(result.handicap) + ' 秒');
+      return extras.length ? '判胜 ' + formatTime(result.adjusted) + '（' + extras.join('、') + '）' : '已停表';
+    }
+
+    function renderMatchControls() {
+      const idle = isRoundIdle();
+      const reviewing = canConfirmRound();
+      matchSummary.textContent = '第 ' + Math.max(1, rounds.length + (roundConfirmed || matchFinished ? 0 : 1)) +
+        ' 轮 · ' + scores.join(' : ');
+      editMatch.hidden = rounds.length > 0 && !matchFinished;
+      editMatch.disabled = !matchFinished && !idle;
+      editMatch.textContent = matchFinished ? '新比赛' : '设置';
+      confirmRoundButton.hidden = !reviewing;
+      endButton.hidden = matchFinished;
+      endButton.disabled = !idle && !roundConfirmed;
+      resetButton.hidden = matchFinished || roundConfirmed;
+      roundHandicapButton.hidden = matchFinished || roundConfirmed || reviewing;
+      roundHandicapButton.disabled = !idle;
+      roundHandicapButton.textContent = roundHandicap.time
+        ? playerName(roundHandicap.side) + ' +' + formatTime(roundHandicap.time) + ' 秒'
+        : '本轮让秒';
+      nextScramble.hidden = matchFinished || reviewing;
+      nextScramble.disabled = scrambleState === 'loading' || (!idle && !roundConfirmed);
+      nextScramble.textContent = scrambleState === 'error' ? '重试打乱' : roundConfirmed ? '下一轮' : '新打乱';
+    }
 
     function render(now) {
       board.dataset.bothReady = String(bothReady);
-      nextScramble.disabled = scrambleState === 'loading' ||
-        players.some(player => ['holding', 'ready', 'running'].includes(player.state));
-      for (const player of players) {
+      renderMatchControls();
+      for (const [index, player] of players.entries()) {
         const elapsed = player.state === 'running'
           ? Math.max(0, now - player.startedAt) : player.elapsed;
         player.pad.dataset.state = player.state;
-        player.time.textContent = (Math.floor(elapsed / 10) / 100).toFixed(2);
+        player.time.textContent = formatTime(Math.floor(elapsed / 10));
+        player.penalty.closest('label').hidden = !canConfirmRound();
         player.status.textContent = {
           idle: { loading: '准备打乱中', error: '点「重试打乱」继续', ready: '长按准备' }[scrambleState],
           holding: '继续长按',
           ready: bothReady ? '松手起表' : '等待对方就绪',
           running: '点一下停表',
-          stopped: '已停表'
+          stopped: describeResult(readResult(player, index))
         }[player.state];
       }
     }
@@ -274,6 +404,7 @@
         releasePointer(player);
         player.state = 'idle';
         player.elapsed = 0;
+        player.penalty.value = 'none';
       }
       render(performance.now());
     }
@@ -288,7 +419,7 @@
       const { pad } = player;
 
       pad.addEventListener('pointerdown', event => {
-        if (event.button !== 0 || scrambleState !== 'ready') return;
+        if (event.button !== 0 || scrambleState !== 'ready' || matchFinished || roundConfirmed) return;
         if (player.state === 'running') {
           player.elapsed = Math.max(0, event.timeStamp - player.startedAt);
           player.state = 'stopped';
@@ -321,9 +452,10 @@
       }
 
       pad.addEventListener('contextmenu', event => event.preventDefault());
+      player.penalty.addEventListener('change', () => render(performance.now()));
     }
 
-    document.querySelector('#reset').addEventListener('click', resetRound);
+    resetButton.addEventListener('click', resetRound);
     const puzzlesByEvent = {
       '二阶': { scramble: '222', puzzle: '2x2x2' },
       '三阶': { scramble: '333', puzzle: '3x3x3' },
@@ -342,6 +474,12 @@
     const layout = document.querySelector('#match-layout');
     const goal = document.querySelector('#match-goal');
     const customGoal = document.querySelector('#custom-goal');
+    const defaultHandicapSide = document.querySelector('#default-handicap-side');
+    const defaultHandicapSeconds = document.querySelector('#default-handicap-seconds');
+    const handicapDialog = document.querySelector('#handicap-dialog');
+    const handicapForm = document.querySelector('#handicap-form');
+    const handicapSide = document.querySelector('#round-handicap-side');
+    const handicapSeconds = document.querySelector('#round-handicap-seconds');
     const errorMessage = document.querySelector('#setup-error');
     const fields = Array.from(form.querySelectorAll('fieldset'), (fieldset, index) => ({
       profile: fieldset.querySelector('.profile'),
@@ -364,8 +502,86 @@
       events: fields.map((_, index) => events.includes(saved?.events?.[index]) ? saved.events[index] : '三阶'),
       layout: saved?.layout === 'side-by-side' ? 'side-by-side' : 'face-to-face',
       target: Number.isInteger(saved?.target) && saved.target >= 1 && saved.target <= 50
-        ? saved.target : null
+        ? saved.target : null,
+      handicap: Number.isSafeInteger(saved?.handicap?.time) && saved.handicap.time >= 0
+        ? {side: saved.handicap.side === 1 ? 1 : 0, time: saved.handicap.time}
+        : {side: 0, time: 0}
     };
+
+    function getHandicap(side, seconds) {
+      const time = Math.round(seconds.valueAsNumber * 100);
+      if (!Number.isSafeInteger(time) || time < 0 || time > Number.MAX_SAFE_INTEGER / 2) {
+        seconds.setCustomValidity('请输入有效的让秒时间。');
+        seconds.reportValidity();
+        return null;
+      }
+      return {side: Number(side.value), time};
+    }
+
+    function startMatch() {
+      rounds = [];
+      scores = [0, 0];
+      matchFinished = false;
+      roundConfirmed = false;
+      roundHandicap = match.handicap;
+      roundResult.hidden = true;
+      loadScrambles();
+    }
+
+    function finishMatch() {
+      matchFinished = true;
+      scrambleRequest++;
+      const winner = scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
+      roundResult.textContent = winner === null ? '比赛结束 · 平局' : '比赛结束 · ' + playerName(winner) + ' 获胜';
+      roundResult.hidden = false;
+      render(performance.now());
+      editMatch.focus();
+    }
+
+    confirmRoundButton.addEventListener('click', () => {
+      if (!canConfirmRound()) return;
+      const results = players.map(readResult);
+      const winner = winnerOf(results);
+      rounds.push({results, winner});
+      roundConfirmed = true;
+      if (winner !== null) scores[winner]++;
+      if (winner !== null && match.target !== null && scores[winner] >= match.target) {
+        finishMatch();
+        return;
+      }
+      roundResult.textContent = winner === null ? '本轮平局 · 双方 0 分' : playerName(winner) + ' 本轮 +1 分';
+      roundResult.hidden = false;
+      render(performance.now());
+      nextScramble.focus();
+    });
+
+    endButton.addEventListener('click', () => {
+      if (isRoundIdle() || roundConfirmed) finishMatch();
+    });
+
+    roundHandicapButton.addEventListener('click', () => {
+      if (!isRoundIdle() || matchFinished) return;
+      handicapSide.replaceChildren(...players.map((_, index) => new Option(
+        '给 ' + playerName(index) + ' 加时', String(index)
+      )));
+      handicapSide.value = String(roundHandicap.side);
+      handicapSeconds.value = formatTime(roundHandicap.time);
+      handicapSeconds.setCustomValidity('');
+      handicapDialog.showModal();
+    });
+    document.querySelector('#cancel-handicap').addEventListener('click', () => handicapDialog.close());
+    handicapForm.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!isRoundIdle() || matchFinished) return;
+      const handicap = getHandicap(handicapSide, handicapSeconds);
+      if (!handicap) return;
+      roundHandicap = handicap;
+      handicapDialog.close();
+      render(performance.now());
+    });
+    for (const input of [defaultHandicapSeconds, handicapSeconds]) {
+      input.addEventListener('input', () => input.setCustomValidity(''));
+    }
 
     async function generateScrambles(eventNames) {
       const [{randomScrambleForEvent}, {puzzles}, {ExperimentalSVGAnimator}] = await Promise.all([
@@ -396,7 +612,6 @@
     async function loadScrambles() {
       const request = ++scrambleRequest;
       scrambleState = 'loading';
-      nextScramble.textContent = '新打乱';
       for (const player of players) {
         player.scrambleCode.textContent = '';
         player.scrambleImage.hidden = true;
@@ -423,7 +638,6 @@
         if (request !== scrambleRequest) return;
         console.error('Unable to load scrambles:', error);
         scrambleState = 'error';
-        nextScramble.textContent = '重试打乱';
       } finally {
         clearTimeout(timeout);
         if (request === scrambleRequest) render(performance.now());
@@ -460,6 +674,9 @@
       goal.value = match.target === null ? 'unlimited'
         : [11, 21].includes(match.target) ? String(match.target) : 'custom';
       customGoal.value = match.target ?? '';
+      defaultHandicapSide.value = String(match.handicap.side);
+      defaultHandicapSeconds.value = formatTime(match.handicap.time);
+      defaultHandicapSeconds.setCustomValidity('');
       updateGoal();
       errorMessage.hidden = true;
     }
@@ -480,6 +697,8 @@
 
     form.addEventListener('submit', event => {
       event.preventDefault();
+      const handicap = getHandicap(defaultHandicapSide, defaultHandicapSeconds);
+      if (!handicap) return;
       const nextProfiles = [...profiles];
       const names = [];
       for (const field of fields) {
@@ -507,7 +726,8 @@
         events: fields.map(field => field.event.value),
         layout: layout.value,
         target: goal.value === 'unlimited' ? null
-          : goal.value === 'custom' ? customGoal.valueAsNumber : Number(goal.value)
+          : goal.value === 'custom' ? customGoal.valueAsNumber : Number(goal.value),
+        handicap
       };
       try {
         localStorage.setItem(storageKey, JSON.stringify({profiles: nextProfiles, ...nextMatch}));
@@ -519,17 +739,18 @@
       profiles = nextProfiles;
       match = nextMatch;
       for (const [index, player] of players.entries()) {
-        const name = match.names[index] || fields[index].guest;
+        const name = playerName(index);
         player.pad.querySelector('.player-name').textContent = name;
         player.pad.querySelector('.event').textContent = match.events[index];
         player.pad.setAttribute('aria-label', name + ' 计时区');
+        player.penalty.setAttribute('aria-label', name + ' 罚时');
       }
       board.classList.toggle('side-by-side', match.layout === 'side-by-side');
       document.querySelector('#goal-summary').textContent = match.target === null
         ? '无目标分' : '先到 ' + match.target + ' 分';
       setup.hidden = true;
       board.hidden = false;
-      loadScrambles();
+      startMatch();
       editMatch.focus();
     });
 
@@ -541,7 +762,15 @@
       setup.hidden = false;
       fields[0].profile.focus();
     });
-    nextScramble.addEventListener('click', loadScrambles);
+    nextScramble.addEventListener('click', () => {
+      if (matchFinished || scrambleState === 'loading' || (!isRoundIdle() && !roundConfirmed)) return;
+      if (roundConfirmed) {
+        roundConfirmed = false;
+        roundHandicap = match.handicap;
+        roundResult.hidden = true;
+      }
+      loadScrambles();
+    });
     loadSetup();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) cancelActiveRound();
