@@ -198,14 +198,12 @@
       overflow-wrap: anywhere;
     }
     .history-scoreboard .history-score { font-size: clamp(2rem, 9vw, 3rem) }
-    .score-trend { margin-bottom: 8px }
     .score-trend svg { display: block; width: 100%; height: auto; font-size: 11px }
     .score-a { color: #9dcaff }
     .score-b { color: #f5c784 }
     .score-lead { fill: currentColor; opacity: .13 }
     .score-trend .score-b.trend-line { stroke-dasharray: 5 3 }
     .trend-legend .score-b::before { border-top-style: dashed }
-    .score-slider { padding: 0; accent-color: #a8e7bf }
     .score-legend { overflow-wrap: anywhere }
     .match-stat-table { table-layout: fixed; overflow-wrap: anywhere }
     .round-table { table-layout: fixed; overflow-wrap: anywhere }
@@ -1155,33 +1153,16 @@
 
     function matchScoreTimeline(rounds) {
       const scores = [0, 0];
-      const points = [{scores: [...scores], leader: null, winner: null}];
-      const streaks = [[], []];
-      let firstLead = null;
-      let currentStreak = null;
-      for (const [index, round] of rounds.entries()) {
-        const turn = index + 1;
-        const winner = round.winner;
-        if (winner === null) {
-          currentStreak = null;
-        } else {
-          scores[winner]++;
-          if (currentStreak?.side === winner) {
-            currentStreak.end = turn;
-            if (turn === currentStreak.start + 1) streaks[winner].push(currentStreak);
-          } else {
-            currentStreak = {side: winner, start: turn, end: turn};
-          }
-        }
+      const points = [{scores: [...scores], leader: null}];
+      for (const {winner} of rounds) {
+        if (winner !== null) scores[winner]++;
         const leader = scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
-        if (leader !== null && firstLead === null) firstLead = {side: leader, turn};
-        points.push({scores: [...scores], leader, winner});
+        points.push({scores: [...scores], leader});
       }
-      return {points, streaks, firstLead};
+      return points;
     }
 
-    function renderMatchTimeline(record, timeline) {
-      const {points, streaks, firstLead} = timeline;
+    function renderMatchTimeline(record, points) {
       const names = record.players.map(player => player.name);
       const styles = ['score-a', 'score-b'];
       const last = points.length - 1;
@@ -1222,43 +1203,8 @@
         path.push('H' + right);
         svg.append(chartElement('path', {d: path.join(' '), class: 'trend-line ' + styles[side]}));
       }
-      const cursor = chartElement('line', {y1: top, y2: bottom, stroke: '#edf4ff', 'stroke-width': '0.8'});
-      svg.append(cursor);
       graph.append(svg);
-
-      const sliderLabel = historyElement('label', '查看轮次');
-      const slider = document.createElement('input');
-      slider.type = 'range';
-      slider.min = '1';
-      slider.max = String(last);
-      slider.value = String(last);
-      slider.disabled = last === 1;
-      slider.className = 'score-slider';
-      sliderLabel.append(slider);
-      const selected = historyElement('p', '', 'history-meta');
-      function showTurn() {
-        const turn = Number(slider.value);
-        const {scores, leader, winner} = points[turn];
-        const outcome = winner === null ? '本轮平局' : names[winner] + ' +1 分';
-        const lead = leader === null ? '总比分打平' : names[leader] + ' 领先 ' + Math.abs(scores[0] - scores[1]) + ' 分';
-        const description = '第 ' + turn + ' 轮 · ' + scores.join(' : ') + ' · ' + outcome + ' · ' + lead;
-        selected.textContent = description;
-        slider.setAttribute('aria-valuetext', description);
-        cursor.setAttribute('x1', x(turn));
-        cursor.setAttribute('x2', x(turn));
-      }
-      slider.addEventListener('input', showTurn);
-      showTurn();
-      panel.append(historyElement('h2', '比分走势'), legend, graph, sliderLabel, selected,
-        historyElement('p', firstLead
-          ? '率先领先：' + names[firstLead.side] + '（第 ' + firstLead.turn + ' 轮）'
-          : '本场始终打平。', 'history-meta'));
-      for (const [side, runs] of streaks.entries()) {
-        const intervals = runs.map(run => (run.end - run.start + 1) + ' 连胜（第 ' +
-          run.start + '–' + run.end + ' 轮）');
-        panel.append(historyElement('p', names[side] + '：' +
-          (intervals.length ? intervals.join('、') : '无连续赢轮'), 'history-meta'));
-      }
+      panel.append(historyElement('h2', '比分走势'), legend, graph);
       return panel;
     }
 
@@ -1354,7 +1300,7 @@
         detail.className = 'history-round';
         detail.open = index === 0;
         detail.append(historyElement('summary', '第 ' + (index + 1) + ' 轮 · ' +
-          timeline.points[index + 1].scores.join(' : ') + ' · ' +
+          timeline[index + 1].scores.join(' : ') + ' · ' +
           (round.winner === null ? '平局' : record.players[round.winner].name + ' +1 分')));
         for (const [playerIndex, result] of round.results.entries()) {
           const player = record.players[playerIndex];
