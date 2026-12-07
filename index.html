@@ -154,6 +154,7 @@
     .metrics div { padding: 12px; border-radius: 10px; background: #192840 }
     .metrics dt { font-size: .875rem; color: #e0e9f6 }
     .metrics dd { margin: 4px 0 0; font-weight: 750; font-variant-numeric: tabular-nums }
+    .danger { color: #ffd7d7; background: #462b32; border-color: #a76269 }
     .history-list { display: grid; gap: 8px; padding: 0; list-style: none }
     .history-list button {
       width: 100%;
@@ -248,9 +249,18 @@
       <label>选手<select id="stats-profile"></select></label>
       <label>项目<select id="stats-event"></select></label>
     </div>
-    <p id="stats-message" class="history-meta"></p>
+    <p id="stats-message" class="history-meta" role="status"></p>
     <dl class="metrics" id="stats-values"></dl>
+    <button id="clear-stats" class="danger" type="button" hidden>清空该项目成绩</button>
   </section>
+  <dialog id="clear-stats-dialog" aria-labelledby="clear-stats-title" aria-describedby="clear-stats-description">
+    <h2 id="clear-stats-title">清空该项目成绩？</h2>
+    <p id="clear-stats-description"></p>
+    <div class="actions">
+      <button id="cancel-clear-stats" type="button" autofocus>取消</button>
+      <button id="confirm-clear-stats" class="danger" type="button">确认清空</button>
+    </div>
+  </dialog>
   <section id="history" aria-labelledby="history-title" hidden>
     <div class="page-heading">
       <h1 id="history-title">历史战绩</h1>
@@ -589,6 +599,7 @@
     const cubingBase = 'https://cdn.cubing.net/v0/js/cubing/';
     const storageKey = 'cube-pk.match-setup.v1';
     const historyKeyPrefix = 'cube-pk.history.match.v1.';
+    const statsResetPrefix = 'cube-pk.stats-reset.v1.';
     const setup = document.querySelector('#setup');
     const historyPage = document.querySelector('#history');
     const historyList = document.querySelector('#history-list');
@@ -604,6 +615,9 @@
     const statsEvent = document.querySelector('#stats-event');
     const statsMessage = document.querySelector('#stats-message');
     const statsValues = document.querySelector('#stats-values');
+    const clearStatsButton = document.querySelector('#clear-stats');
+    const clearStatsDialog = document.querySelector('#clear-stats-dialog');
+    const clearStatsDescription = document.querySelector('#clear-stats-description');
     const recommendationText = document.querySelector('#handicap-recommendation');
     const applyRecommendationButton = document.querySelector('#apply-recommendation');
     const form = document.querySelector('#match-setup');
@@ -694,18 +708,22 @@
       return element;
     }
 
+    function statsResetKey(profile, event) {
+      return statsResetPrefix + JSON.stringify([profile, event]);
+    }
+
     function profilePerformance(records, profile, event) {
+      const clearedAt = Number(localStorage.getItem(statsResetKey(profile, event))) || 0;
       const attempts = [];
       let wins = 0, losses = 0, draws = 0;
       for (const record of records) {
         const side = record.players.findIndex(player => player.profile === profile && player.event === event);
         if (side === -1) continue;
         for (const round of record.rounds) {
-          attempts.push({
-            time: solveTime(round.results[side]), at: round.confirmedAt ?? record.startedAt
-          });
+          const at = round.confirmedAt ?? record.startedAt;
+          if (!clearedAt || at > clearedAt) attempts.push({time: solveTime(round.results[side]), at});
         }
-        if (record.endedAt) {
+        if (record.endedAt && (!clearedAt || record.startedAt > clearedAt)) {
           const own = record.scores[side];
           const opponent = record.scores[1 - side];
           if (own > opponent) wins++;
@@ -715,13 +733,15 @@
       }
       return {
         times: attempts.sort((a, b) => a.at - b.at).map(attempt => attempt.time),
-        wins, losses, draws
+        wins, losses, draws, clearedAt
       };
     }
 
     function showPersonalStats() {
       statsValues.replaceChildren();
       statsFilters.hidden = profiles.length === 0;
+      clearStatsButton.hidden = profiles.length === 0;
+      clearStatsButton.disabled = true;
       if (!profiles.length) {
         statsMessage.textContent = '新增选手并确认成绩后，可以在这里查看个人统计。';
         return;
@@ -733,11 +753,14 @@
         statsMessage.textContent = '无法读取本地战绩。';
         return;
       }
-      const {times, wins, losses, draws} = performance;
+      const {times, wins, losses, draws, clearedAt} = performance;
       const valid = times.filter(Number.isFinite);
       const best = valid.reduce((fastest, time) => Math.min(fastest, time), Infinity);
       const completed = wins + losses + draws;
-      statsMessage.textContent = times.length ? '' : '这个选手在该项目还没有已确认的成绩。';
+      clearStatsButton.disabled = times.length === 0 && completed === 0;
+      statsMessage.textContent = times.length ? '' : clearedAt
+        ? '该项目成绩已清空，新成绩将重新累计。'
+        : '这个选手在该项目还没有已确认的成绩。';
       const metrics = [
         ['有效还原', String(valid.length)],
         ['最快单次', displayStat(valid.length ? best : null)],
@@ -769,6 +792,25 @@
     });
     statsProfile.addEventListener('change', showPersonalStats);
     statsEvent.addEventListener('change', showPersonalStats);
+    clearStatsButton.addEventListener('click', () => {
+      clearStatsDescription.textContent = '「' + statsProfile.value + '」的「' + statsEvent.value +
+        '」个人统计和让秒样本将从零开始。之前的对局仍可在历史战绩中查看。';
+      clearStatsDialog.showModal();
+    });
+    document.querySelector('#cancel-clear-stats').addEventListener('click', () => clearStatsDialog.close());
+    document.querySelector('#confirm-clear-stats').addEventListener('click', () => {
+      if (!clearStatsDialog.open || clearStatsButton.disabled) return;
+      clearStatsDialog.close();
+      try {
+        localStorage.setItem(statsResetKey(statsProfile.value, statsEvent.value), String(Date.now()));
+      } catch {
+        statsMessage.textContent = '未能清空成绩。请检查浏览器本地存储后重试。';
+        return;
+      }
+      showPersonalStats();
+      updateRecommendation();
+      statsEvent.focus();
+    });
     document.querySelector('#close-stats').addEventListener('click', () => {
       statsPage.hidden = true;
       setup.hidden = false;
