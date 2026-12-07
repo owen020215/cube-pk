@@ -335,7 +335,7 @@
       'FTO': { scramble: 'fto', puzzle: 'fto' }
     };
     const events = Object.keys(puzzlesByEvent);
-    const cubingBase = 'https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/';
+    const cubingBase = 'https://cdn.cubing.net/v0/js/cubing/';
     const storageKey = 'cube-pk.match-setup.v1';
     const setup = document.querySelector('#setup');
     const form = document.querySelector('#match-setup');
@@ -369,9 +369,9 @@
 
     async function generateScrambles(eventNames) {
       const [{randomScrambleForEvent}, {puzzles}, {ExperimentalSVGAnimator}] = await Promise.all([
-        import(cubingBase + 'scramble/index.js'),
-        import(cubingBase + 'puzzles/index.js'),
-        import(cubingBase + 'twisty/index.js')
+        import(cubingBase + 'scramble'),
+        import(cubingBase + 'puzzles'),
+        import(cubingBase + 'twisty')
       ]);
       const byPuzzle = new Map();
       for (const eventName of eventNames) {
