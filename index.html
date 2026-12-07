@@ -275,7 +275,7 @@
     }
     .side-by-side .time { font-size: clamp(1.75rem, min(14vw, 20dvh), 7rem) }
     .identity { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 1px 8px; overflow-wrap: anywhere; line-height: 1.23 }
-    .event, .goal, .status { color: var(--muted); font-size: .8125rem }
+    .event, .status { color: var(--muted); font-size: .8125rem }
     .status { line-height: 1.25; overflow-wrap: anywhere }
     .status:empty { display: none }
     .match-stats { flex: 0 0 100%; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums }
@@ -305,7 +305,6 @@
     }
     .board-heading { display: flex; width: 100%; align-items: center; justify-content: center; gap: 4px }
     .score-info { flex: 1; min-width: 0; line-height: 1.15 }
-    #goal-summary { display: block; font-size: .6875rem }
     #match-summary { font-size: 1.18rem; font-weight: 760; font-variant-numeric: tabular-nums; letter-spacing: -.025em }
     #controls .actions button { padding-inline: 8px; font-size: .8125rem; border-radius: 10px }
     #controls .actions button:not(.primary) { background: var(--surface); border-color: var(--line) }
@@ -695,7 +694,7 @@
     <header id="controls">
       <div class="board-heading">
         <button id="board-home" class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
-        <div class="score-info"><span id="match-summary" aria-label="比赛比分"></span> <span class="goal" id="goal-summary"></span></div>
+        <div class="score-info"><span id="match-summary" aria-label="比赛比分"></span></div>
         <button id="retry-round" type="button" class="primary" hidden></button>
         <button id="board-options" type="button" aria-label="对局选项" aria-controls="board-actions" aria-expanded="false">•••</button>
       </div>
@@ -956,8 +955,7 @@
     function renderMatchControls() {
       const idle = isRoundIdle();
       const unsaved = hasStoppedRound();
-      matchSummary.textContent = '第 ' + Math.max(1, rounds.length + (matchFinished ? 0 : 1)) +
-        ' 轮 · ' + scores.join(' : ');
+      matchSummary.textContent = scores.join(' : ');
       editMatch.hidden = rounds.length > 0 && !matchFinished;
       editMatch.disabled = !matchFinished && !idle;
       editMatch.textContent = matchFinished ? '开始新对局' : '设置';
@@ -2295,8 +2293,6 @@
         player.pad.setAttribute('aria-label', name + ' 计时区');
       }
       board.classList.toggle('side-by-side', match.layout === 'side-by-side');
-      document.querySelector('#goal-summary').textContent = (demoMode ? '演示 · ' : '') +
-        (match.target === null ? '无目标分' : '先到 ' + match.target + ' 分');
       showPage(board, boardHome);
       startMatch();
     });
