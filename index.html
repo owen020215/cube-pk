@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111823">
+  <title>魔方 PK · 双人计时</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0;
+      background: #111823;
+      color: #f5f7fc;
+      font: 16px system-ui, sans-serif;
+      overscroll-behavior: none;
+    }
+    main {
+      height: 100vh;
+      height: 100dvh;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+      padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+        max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    }
+    main.side-by-side {
+      grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .side-by-side header { grid-area: 1 / 1 / 2 / -1 }
+    .pad {
+      display: grid;
+      place-content: center;
+      text-align: center;
+      gap: 6px;
+      border-radius: 16px;
+      background: #203752;
+      border: 2px solid transparent;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .pad:first-child { transform: rotate(180deg) }
+    .side-by-side .pad:first-child { transform: none }
+    .pad:last-child { background: #46334d }
+    .pad[data-state="holding"],
+    .pad[data-state="ready"] { border-color: #ffc56b }
+    #board[data-both-ready="true"] .pad[data-state="ready"] { border-color: #8ce7a8 }
+    .pad[data-state="running"] { border-color: #92c8ff }
+    .time {
+      font-size: clamp(1.8rem, min(13vw, 16dvh), 6rem);
+      font-variant-numeric: tabular-nums;
+      font-weight: 750;
+      line-height: 1;
+    }
+    .side-by-side .time { font-size: clamp(1.5rem, 8vw, 5rem) }
+    header { display: flex; justify-content: center; gap: 8px; padding: 6px 0 }
+    button {
+      font: inherit;
+      color: inherit;
+      background: #293647;
+      border: 1px solid #59708a;
+      border-radius: 8px;
+      padding: 9px 12px;
+      touch-action: manipulation;
+    }
+  </style>
+</head>
+<body>
+  <main id="board">
+    <section class="pad" data-state="idle" aria-label="选手 A 计时区">
+      <span>选手 A</span>
+      <div class="time">0.00</div>
+      <div class="status">长按准备</div>
+    </section>
+    <header>
+      <button id="layout" type="button" aria-pressed="false">并排布局</button>
+      <button id="reset" type="button">重置本轮</button>
+    </header>
+    <section class="pad" data-state="idle" aria-label="选手 B 计时区">
+      <span>选手 B</span>
+      <div class="time">0.00</div>
+      <div class="status">长按准备</div>
+    </section>
+  </main>
+  <script>
+    const holdDuration = 500;
+    const board = document.querySelector('#board');
+    const layout = document.querySelector('#layout');
+    const players = Array.from(document.querySelectorAll('.pad'), pad => ({
+      pad,
+      time: pad.querySelector('.time'),
+      status: pad.querySelector('.status'),
+      state: 'idle',
+      pointerId: null,
+      heldAt: 0,
+      startedAt: 0,
+      elapsed: 0
+    }));
+
+    let bothReady = false;
+    let frame = null;
+
+    function render(now) {
+      board.dataset.bothReady = String(bothReady);
+      for (const player of players) {
+        const elapsed = player.state === 'running'
+          ? Math.max(0, now - player.startedAt) : player.elapsed;
+        player.pad.dataset.state = player.state;
+        player.time.textContent = (Math.floor(elapsed / 10) / 100).toFixed(2);
+        player.status.textContent = {
+          idle: '长按准备',
+          holding: '继续长按',
+          ready: bothReady ? '松手起表' : '等待对方就绪',
+          running: '点一下停表',
+          stopped: '已停表'
+        }[player.state];
+      }
+    }
+
+    function updateReadiness(now) {
+      for (const player of players) {
+        if (player.state === 'holding' && now - player.heldAt >= holdDuration) {
+          player.state = 'ready';
+        }
+      }
+      bothReady ||= players.every(player => player.state === 'ready');
+    }
+
+    function tick(now) {
+      frame = null;
+      updateReadiness(now);
+      render(now);
+      if (players.some(player => player.state === 'holding' || player.state === 'running')) {
+        frame = requestAnimationFrame(tick);
+      }
+    }
+
+    function refresh() {
+      if (frame === null) frame = requestAnimationFrame(tick);
+    }
+
+    function releasePointer(player) {
+      const id = player.pointerId;
+      player.pointerId = null;
+      if (id !== null && player.pad.hasPointerCapture(id)) {
+        player.pad.releasePointerCapture(id);
+      }
+    }
+
+    function resetRound() {
+      bothReady = false;
+      for (const player of players) {
+        releasePointer(player);
+        player.state = 'idle';
+        player.elapsed = 0;
+      }
+      render(performance.now());
+    }
+
+    function cancelActiveRound() {
+      if (players.some(player => ['holding', 'ready', 'running'].includes(player.state))) {
+        resetRound();
+      }
+    }
+
+    for (const player of players) {
+      const { pad } = player;
+
+      pad.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        if (player.state === 'running') {
+          player.elapsed = Math.max(0, event.timeStamp - player.startedAt);
+          player.state = 'stopped';
+        } else if (player.state === 'idle') {
+          player.pointerId = event.pointerId;
+          player.heldAt = event.timeStamp;
+          player.state = 'holding';
+          pad.setPointerCapture(event.pointerId);
+        }
+        refresh();
+      });
+
+      pad.addEventListener('pointerup', event => {
+        if (event.pointerId !== player.pointerId) return;
+        updateReadiness(event.timeStamp);
+        releasePointer(player);
+        if (bothReady) {
+          player.startedAt = event.timeStamp;
+          player.state = 'running';
+        } else {
+          player.state = 'idle';
+        }
+        refresh();
+      });
+
+      for (const type of ['pointercancel', 'lostpointercapture']) {
+        pad.addEventListener(type, event => {
+          if (event.pointerId === player.pointerId) resetRound();
+        });
+      }
+
+      pad.addEventListener('contextmenu', event => event.preventDefault());
+    }
+
+    document.querySelector('#reset').addEventListener('click', resetRound);
+    layout.addEventListener('click', () => {
+      cancelActiveRound();
+      const sideBySide = board.classList.toggle('side-by-side');
+      layout.setAttribute('aria-pressed', sideBySide);
+      layout.textContent = sideBySide ? '面对面布局' : '并排布局';
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) cancelActiveRound();
+    });
+    window.addEventListener('pagehide', cancelActiveRound);
+  </script>
+</body>
+</html>
