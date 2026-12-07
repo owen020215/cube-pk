@@ -183,6 +183,31 @@
     }
     .history-meta { font-size: .875rem; color: #e0e9f6 }
     .history-list .history-meta { grid-column: 1 / -1 }
+    .history-score {
+      font-size: clamp(1.4rem, 5vw, 1.8rem);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      color: #f5f7fc;
+    }
+    .history-scoreboard {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+    .history-scoreboard .history-score { font-size: clamp(2rem, 9vw, 3rem) }
+    .score-trend { margin-bottom: 8px }
+    .score-trend svg { display: block; width: 100%; height: auto; font-size: 11px }
+    .score-a { color: #9dcaff }
+    .score-b { color: #f5c784 }
+    .score-lead { fill: currentColor; opacity: .13 }
+    .score-trend .score-b.trend-line { stroke-dasharray: 5 3 }
+    .trend-legend .score-b::before { border-top-style: dashed }
+    .score-slider { padding: 0; accent-color: #a8e7bf }
+    .score-legend { overflow-wrap: anywhere }
+    .match-stat-table { table-layout: fixed; overflow-wrap: anywhere }
     .history-round {
       margin: 8px 0;
       padding: 12px;
@@ -205,7 +230,7 @@
       <h1 id="setup-title">魔方 PK</h1>
       <div class="actions">
         <button id="open-stats" type="button">个人成绩</button>
-        <button id="open-history" type="button">历史战绩</button>
+        <button id="open-history" type="button">历史对局</button>
       </div>
     </div>
     <p id="demo-note" class="demo-note history-meta" hidden>
@@ -300,7 +325,7 @@
   </dialog>
   <section id="history" aria-labelledby="history-title" hidden>
     <div class="page-heading">
-      <h1 id="history-title">历史战绩</h1>
+      <h1 id="history-title">历史对局</h1>
       <button id="close-history" type="button">返回</button>
     </div>
     <p id="history-empty" hidden>还没有已确认的比赛成绩。</p>
@@ -335,7 +360,7 @@
         <button id="reset" type="button">重置本轮</button>
         <button id="confirm-round" type="button" class="primary" hidden>确认本轮</button>
         <button id="end-match" type="button">结束比赛</button>
-        <button id="match-history" type="button" hidden>查看战绩</button>
+        <button id="match-history" type="button" hidden>查看对局</button>
       </div>
     </header>
     <section class="pad" data-state="idle" aria-label="选手 B 计时区">
@@ -439,6 +464,11 @@
       const trim = Math.ceil(size * 0.05);
       return times.map((_, index) => index + 1 < size ? null
         : trimmedTime(times.slice(index + 1 - size, index + 1), trim));
+    }
+
+    function bestRollingTime(values, size) {
+      return values.length < size ? null
+        : values.slice(size - 1).reduce((best, time) => Math.min(best, time), Infinity);
     }
 
     function displayStat(time) {
@@ -968,13 +998,12 @@
       for (const size of [5, 12, 25, 50]) {
         const values = rollingTimes(times, size);
         if (size === 5) ao5 = values;
-        const best = values.slice(size - 1).reduce((fastest, time) => Math.min(fastest, time), Infinity);
         const row = document.createElement('tr');
         const label = historyElement('th', 'Ao' + size);
         label.scope = 'row';
         row.append(label,
           historyElement('td', displayStat(values.at(-1) ?? null)),
-          historyElement('td', displayStat(times.length < size ? null : best))
+          historyElement('td', displayStat(bestRollingTime(values, size)))
         );
         averageRows.append(row);
       }
@@ -1040,7 +1069,7 @@
     statsEvent.addEventListener('change', showPersonalStats);
     clearStatsButton.addEventListener('click', () => {
       clearStatsDescription.textContent = '「' + statsProfile.value + '」的「' + statsEvent.value +
-        '」个人统计和让秒样本将从零开始。之前的对局仍可在历史战绩中查看。';
+        '」个人统计和让秒样本将从零开始。之前的对局仍可在「历史对局」中查看。';
       clearStatsDialog.showModal();
     });
     document.querySelector('#cancel-clear-stats').addEventListener('click', () => clearStatsDialog.close());
@@ -1119,24 +1148,174 @@
       return notes.join(' · ');
     }
 
+    function matchScoreTimeline(rounds) {
+      const scores = [0, 0];
+      const points = [{scores: [...scores], leader: null, winner: null}];
+      const streaks = [[], []];
+      let firstLead = null;
+      let currentStreak = null;
+      for (const [index, round] of rounds.entries()) {
+        const turn = index + 1;
+        const winner = round.winner;
+        if (winner === null) {
+          currentStreak = null;
+        } else {
+          scores[winner]++;
+          if (currentStreak?.side === winner) {
+            currentStreak.end = turn;
+            if (turn === currentStreak.start + 1) streaks[winner].push(currentStreak);
+          } else {
+            currentStreak = {side: winner, start: turn, end: turn};
+          }
+        }
+        const leader = scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
+        if (leader !== null && firstLead === null) firstLead = {side: leader, turn};
+        points.push({scores: [...scores], leader, winner});
+      }
+      return {points, streaks, firstLead};
+    }
+
+    function renderMatchTimeline(record, timeline) {
+      const {points, streaks, firstLead} = timeline;
+      const names = record.players.map(player => player.name);
+      const styles = ['score-a', 'score-b'];
+      const last = points.length - 1;
+      const left = 30, right = 344, top = 12, bottom = 136;
+      const step = Math.max(1, Math.ceil(Math.max(...points[last].scores) / 5));
+      const max = Math.max(step, Math.ceil(Math.max(...points[last].scores) / step) * step);
+      const x = turn => left + turn / last * (right - left);
+      const y = score => bottom - score / max * (bottom - top);
+      const panel = historyElement('section', '', 'stats-panel');
+      const legend = historyElement('div', '', 'trend-legend score-legend');
+      const graph = historyElement('div', '', 'score-trend');
+      const svg = chartElement('svg', {
+        viewBox: '0 0 360 161', role: 'img', 'aria-label': '逐轮累计比分。阴影颜色标记领先选手'
+      });
+      for (let turn = 1; turn <= last; turn++) {
+        if (points[turn].leader === null) continue;
+        const from = x(turn - 0.5);
+        svg.append(chartElement('rect', {
+          x: from, y: top, width: x(Math.min(last, turn + 0.5)) - from, height: bottom - top,
+          class: 'score-lead ' + styles[points[turn].leader]
+        }));
+      }
+      for (let score = 0; score <= max; score += step) {
+        svg.append(
+          chartElement('line', {x1: left, x2: right, y1: y(score), y2: y(score), class: 'trend-grid'}),
+          chartElement('text', {x: left - 5, y: y(score) + 4, class: 'trend-axis', 'text-anchor': 'end'}, score)
+        );
+      }
+      for (const turn of new Set([0, Math.floor(last / 2), last])) {
+        svg.append(chartElement('text', {x: x(turn), y: bottom + 17, class: 'trend-axis', 'text-anchor': 'middle'}, turn));
+      }
+      for (const [side, name] of names.entries()) {
+        legend.append(historyElement('span', name, styles[side]));
+        const path = ['M' + x(0) + ' ' + y(0)];
+        for (let turn = 1; turn <= last; turn++) {
+          path.push('H' + x(turn - 0.5) + 'V' + y(points[turn].scores[side]));
+        }
+        path.push('H' + right);
+        svg.append(chartElement('path', {d: path.join(' '), class: 'trend-line ' + styles[side]}));
+      }
+      const cursor = chartElement('line', {y1: top, y2: bottom, stroke: '#edf4ff', 'stroke-width': '0.8'});
+      svg.append(cursor);
+      graph.append(svg);
+
+      const sliderLabel = historyElement('label', '查看轮次');
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '1';
+      slider.max = String(last);
+      slider.value = String(last);
+      slider.disabled = last === 1;
+      slider.className = 'score-slider';
+      sliderLabel.append(slider);
+      const selected = historyElement('p', '', 'history-meta');
+      function showTurn() {
+        const turn = Number(slider.value);
+        const {scores, leader, winner} = points[turn];
+        const outcome = winner === null ? '本轮平局' : names[winner] + ' +1 分';
+        const lead = leader === null ? '总比分打平' : names[leader] + ' 领先 ' + Math.abs(scores[0] - scores[1]) + ' 分';
+        const description = '第 ' + turn + ' 轮 · ' + scores.join(' : ') + ' · ' + outcome + ' · ' + lead;
+        selected.textContent = description;
+        slider.setAttribute('aria-valuetext', description);
+        cursor.setAttribute('x1', x(turn));
+        cursor.setAttribute('x2', x(turn));
+      }
+      slider.addEventListener('input', showTurn);
+      showTurn();
+      panel.append(historyElement('h2', '比分走势'), legend, graph, sliderLabel, selected,
+        historyElement('p', firstLead
+          ? '率先领先：' + names[firstLead.side] + '（第 ' + firstLead.turn + ' 轮）'
+          : '本场始终打平。', 'history-meta'));
+      for (const [side, runs] of streaks.entries()) {
+        const intervals = runs.map(run => (run.end - run.start + 1) + ' 连胜（第 ' +
+          run.start + '–' + run.end + ' 轮）');
+        panel.append(historyElement('p', names[side] + '：' +
+          (intervals.length ? intervals.join('、') : '无连续赢轮'), 'history-meta'));
+      }
+      return panel;
+    }
+
+    function renderHistoryStats(record) {
+      const panel = historyElement('section', '', 'stats-panel');
+      const table = document.createElement('table');
+      table.className = 'average-table match-stat-table';
+      const heading = document.createElement('thead');
+      const headerRow = document.createElement('tr');
+      for (const text of ['统计', ...record.players.map(player => player.name)]) {
+        const cell = historyElement('th', text);
+        cell.scope = 'col';
+        headerRow.append(cell);
+      }
+      heading.append(headerRow);
+      const stats = record.players.map((_, side) => {
+        const times = record.rounds.map(round => solveTime(round.results[side]));
+        const best = times.reduce((fastest, time) => Math.min(fastest, time), Infinity);
+        return [sessionAverage(times), bestRollingTime(rollingTimes(times, 5), 5), best];
+      });
+      const body = document.createElement('tbody');
+      for (const [index, metric] of ['本场平均（截尾）', '最佳 Ao5', '最佳单次'].entries()) {
+        const row = document.createElement('tr');
+        const label = historyElement('th', metric);
+        label.scope = 'row';
+        row.append(label, ...stats.map(player => historyElement('td', displayStat(player[index]))));
+        body.append(row);
+      }
+      table.append(heading, body);
+      panel.append(historyElement('h2', '本场统计'), table);
+      return panel;
+    }
+
     function showHistoryDetail(record) {
       historyList.hidden = true;
       historyEmpty.hidden = true;
       historyDetail.hidden = false;
-      historyTitle.textContent = demoMode ? '逐轮战绩 · 演示' : '逐轮战绩';
+      historyTitle.textContent = demoMode ? '对局详情 · 演示' : '对局详情';
       closeHistoryButton.textContent = '返回列表';
+      const timeline = matchScoreTimeline(record.rounds);
+      const scoreboard = historyElement('div', '', 'history-scoreboard');
+      scoreboard.append(
+        historyElement('strong', record.players[0].name, 'score-a'),
+        historyElement('strong', record.scores.join(' : '), 'history-score'),
+        historyElement('strong', record.players[1].name, 'score-b')
+      );
       historyDetail.replaceChildren(
-        historyElement('h2', historyOpponentNames(record) + ' · ' + record.scores.join(' : ')),
+        scoreboard,
         historyElement('p', record.players.map(player => player.event).join(' vs ') + ' · ' +
           historyDate.format(record.startedAt), 'history-meta'),
         historyElement('p', (record.endedAt ? '已结束' : '未结束') + ' · ' +
-          (record.target === null ? '无目标分' : '先到 ' + record.target + ' 分'), 'history-meta')
+          (record.target === null ? '无目标分' : '先到 ' + record.target + ' 分'), 'history-meta'),
+        renderMatchTimeline(record, timeline),
+        renderHistoryStats(record),
+        historyElement('h2', '逐轮成绩')
       );
       for (const [index, round] of record.rounds.entries()) {
         const detail = document.createElement('details');
         detail.className = 'history-round';
         detail.open = index === 0;
         detail.append(historyElement('summary', '第 ' + (index + 1) + ' 轮 · ' +
+          timeline.points[index + 1].scores.join(' : ') + ' · ' +
           (round.winner === null ? '平局' : record.players[round.winner].name + ' +1 分')));
         for (const [playerIndex, result] of round.results.entries()) {
           const player = record.players[playerIndex];
@@ -1151,7 +1330,7 @@
     }
 
     function showHistoryList() {
-      historyTitle.textContent = demoMode ? '历史战绩 · 演示' : '历史战绩';
+      historyTitle.textContent = demoMode ? '历史对局 · 演示' : '历史对局';
       closeHistoryButton.textContent = '返回';
       historyDetail.hidden = true;
       historyList.hidden = false;
@@ -1167,7 +1346,7 @@
           button.type = 'button';
           button.append(
             historyElement('strong', historyOpponentNames(record)),
-            historyElement('strong', record.scores.join(' : ')),
+            historyElement('strong', record.scores.join(' : '), 'history-score'),
             historyElement('span', record.players.map(player => player.event).join(' vs ') + ' · ' +
               historyDate.format(record.startedAt) + ' · ' + (record.endedAt ? '已结束' : '未结束'), 'history-meta')
           );
