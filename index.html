@@ -282,10 +282,12 @@
       border-color: var(--line);
     }
     .side-by-side #controls { padding-inline: 46px }
-    #board-options, #recent-rounds { display: none }
+    #board-options, .side-by-side .recent-side { display: none }
     #board:not(.side-by-side) {
       --pad-inset: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
-      --recent-rail: calc(max(5px, env(safe-area-inset-left), env(safe-area-inset-right)) + max(44px, 3.1125rem) + 4px);
+      --recent-inset: max(5px, env(safe-area-inset-left), env(safe-area-inset-right));
+      --recent-width: max(44px, 3.1125rem);
+      --recent-rail: calc(var(--recent-inset) + var(--recent-width) + 6px);
       gap: 0;
       padding: 0;
     }
@@ -296,16 +298,16 @@
       padding-top: 4px;
       padding-inline: var(--pad-inset);
     }
-    #board:not(.side-by-side) .identity { margin-inline: calc(var(--recent-rail) - var(--pad-inset)); }
     #board:not(.side-by-side) .scramble-code {
       font-size: clamp(1rem, min(5.6vw, 5.2dvh), 2rem);
     }
-    #board:not(.side-by-side):has(#recent-rounds:not([hidden])) .pad:first-child .scramble {
-      padding-left: calc(var(--recent-rail) - var(--pad-inset));
+    #board:not(.side-by-side):has(.recent-side:not([hidden])) .pad:first-child {
+      padding-left: var(--recent-rail);
     }
-    #board:not(.side-by-side):has(#recent-rounds:not([hidden])) .pad:last-child .scramble {
-      padding-right: calc(var(--recent-rail) - var(--pad-inset));
+    #board:not(.side-by-side):has(.recent-side:not([hidden])) .pad:last-child {
+      padding-right: var(--recent-rail);
     }
+    #board:not(.side-by-side) .time { overflow-wrap: anywhere }
     #board:not(.side-by-side) .pad:first-child { padding-bottom: max(8px, env(safe-area-inset-top)) }
     #board:not(.side-by-side) .pad:last-child { padding-bottom: max(8px, env(safe-area-inset-bottom)) }
     #board:not(.side-by-side) #controls {
@@ -334,29 +336,39 @@
       box-shadow: var(--shadow);
     }
     #board[data-tools-open="true"]:not(.side-by-side) #board-actions { display: flex }
-    #board:not(.side-by-side) #recent-rounds {
-      display: block;
+    #board:not(.side-by-side) .recent-side {
       position: absolute;
-      inset: 0;
-      pointer-events: none;
+      z-index: 1;
+      grid-column: 1 / 2;
+      right: var(--recent-inset);
+      width: var(--recent-width);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+      gap: 3px;
+      overflow-y: auto;
+      overflow-anchor: none;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      text-align: center;
       font-size: .75rem;
       font-variant-numeric: tabular-nums;
     }
-    .recent-side {
-      position: absolute;
-      right: max(5px, env(safe-area-inset-left), env(safe-area-inset-right));
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      width: max(44px, 4.15em);
+    .recent-side-a {
+      grid-row: 1 / 2;
+      bottom: 4px;
+      max-height: calc(100% - 4px - max(8px, env(safe-area-inset-top)));
+      transform: rotate(180deg);
     }
-    .recent-side:first-child { bottom: calc(100% + 4px); flex-direction: column-reverse }
-    .recent-side:last-child { top: calc(100% + 4px) }
-    .recent-side:first-child .recent-time { transform: rotate(180deg) }
+    .recent-side-b {
+      grid-row: 3 / 4;
+      top: 4px;
+      max-height: calc(100% - 4px - max(8px, env(safe-area-inset-bottom)));
+    }
     .recent-time { overflow-wrap: anywhere; min-width: 0; padding: 2px 0; border-radius: 5px; background: var(--control); color: var(--ink) }
     .recent-time[data-draft] { outline: 1px dashed var(--line); outline-offset: -1px }
     .recent-time[data-winner] { color: white; background: linear-gradient(145deg, var(--play-start), var(--play-end)); font-weight: 780 }
-    .recent-side + .recent-side .recent-time[data-winner] { background: linear-gradient(145deg, var(--results-start), var(--results-end)) }
+    .recent-side-b .recent-time[data-winner] { background: linear-gradient(145deg, var(--results-start), var(--results-end)) }
     #end-match { color: var(--muted) }
     .result { font-size: .8125rem; color: var(--muted) }
     @media (orientation: landscape) {
@@ -654,9 +666,6 @@
         <button id="retry-round" type="button" class="primary" hidden></button>
         <button id="board-options" type="button" aria-label="对局选项" aria-controls="board-actions" aria-expanded="false">•••</button>
       </div>
-      <div id="recent-rounds" aria-label="最近三轮成绩" aria-live="polite" hidden>
-        <div class="recent-side"></div><div class="recent-side"></div>
-      </div>
       <div id="round-result" class="result" role="status" hidden></div>
       <div id="board-actions" class="actions">
         <button id="edit-match" type="button">设置</button>
@@ -670,6 +679,8 @@
         <button id="match-history" type="button" hidden>查看对局</button>
       </div>
     </header>
+    <div class="recent-side recent-side-a" role="region" tabindex="0" hidden></div>
+    <div class="recent-side recent-side-b" role="region" tabindex="0" hidden></div>
     <section class="pad" data-state="idle" aria-label="选手 B 计时区">
       <div class="identity">
         <strong class="player-name">选手 B</strong><span class="event">三阶</span>
@@ -752,8 +763,7 @@
     const boardOptions = document.querySelector('#board-options');
     const retryRound = document.querySelector('#retry-round');
     const editLastRoundButton = document.querySelector('#edit-last-round');
-    const recentRounds = document.querySelector('#recent-rounds');
-    const recentSides = recentRounds.querySelectorAll('.recent-side');
+    const recentSides = board.querySelectorAll('.recent-side');
     const endButton = document.querySelector('#end-match');
     const matchHistoryButton = document.querySelector('#match-history');
     const roundHandicapButton = document.querySelector('#round-handicap');
@@ -869,6 +879,7 @@
     }
 
     function renderRecentRounds() {
+      if (board.classList.contains('side-by-side')) return;
       const draft = matchFinished ? [] : players.map((player, index) =>
         player.state === 'stopped' ? readResult(player, index) : null
       );
@@ -876,14 +887,16 @@
       if (renderedRecentRounds === rounds && key === recentDraftKey) return;
       renderedRecentRounds = rounds;
       recentDraftKey = key;
-      const recent = rounds.slice(-3);
+      const recent = [...rounds];
       if (draft.some(Boolean)) recent.push({results: draft, winner: draft.every(Boolean) ? winnerOf(draft) : null, draft: true});
-      const shown = recent.slice(-3).reverse();
-      const latest = rounds.length + (draft.some(Boolean) ? 1 : 0);
-      recentRounds.hidden = shown.length === 0;
       for (const [side, column] of recentSides.entries()) {
-        column.setAttribute('aria-label', playerName(side));
-        column.replaceChildren(...shown.map((round, index) => {
+        const previousTop = column.scrollTop;
+        const previousHeight = column.scrollHeight;
+        column.hidden = recent.length === 0;
+        column.setAttribute('aria-label', playerName(side) + '本场成绩');
+        const cells = document.createDocumentFragment();
+        for (let index = recent.length - 1; index >= 0; index--) {
+          const round = recent[index];
           const result = round.results[side];
           const time = result ? solveTime(result) : null;
           const label = time === null ? '—' : time === Infinity ? 'DNF'
@@ -891,10 +904,12 @@
           const cell = historyElement('span', label, 'recent-time');
           if (round.winner === side) cell.dataset.winner = '';
           if (round.draft) cell.dataset.draft = '';
-          cell.setAttribute('aria-label', playerName(side) + ' 第 ' + (latest - index) +
+          cell.setAttribute('aria-label', playerName(side) + ' 第 ' + (index + 1) +
             ' 轮 ' + displayStat(time) + (round.winner === side ? ' 获胜' : ''));
-          return cell;
-        }));
+          cells.append(cell);
+        }
+        column.replaceChildren(cells);
+        column.scrollTop = previousTop > 1 ? previousTop + column.scrollHeight - previousHeight : 0;
       }
     }
 
