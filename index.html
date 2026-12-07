@@ -195,6 +195,7 @@
     #demo-note { margin-bottom: 16px }
 
     #board {
+      --recent-width: max(44px, 3.1125rem);
       position: relative;
       width: min(100%, 1100px);
       height: 100vh;
@@ -207,7 +208,15 @@
         max(7px, env(safe-area-inset-bottom)) max(7px, env(safe-area-inset-left));
     }
     #board.side-by-side { grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr)); gap: 7px }
-    .side-by-side header { grid-area: 1 / 1 / 2 / -1 }
+    .side-by-side #controls { grid-area: 1 / 1 / 2 / -1 }
+    .side-by-side .pad {
+      grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
+      padding: clamp(6px, 2dvh, 14px);
+    }
+    .side-by-side .pad:first-child { grid-area: 2 / 1 / 3 / 2 }
+    .side-by-side .pad:last-child { grid-area: 2 / 2 / 3 / 3 }
+    .side-by-side:has(.recent-side:not([hidden])) .pad:first-child { padding-right: calc(var(--recent-width) + 10px) }
+    .side-by-side:has(.recent-side:not([hidden])) .pad:last-child { padding-left: calc(var(--recent-width) + 10px) }
     .pad {
       min-width: 0;
       min-height: 0;
@@ -244,6 +253,7 @@
       font-weight: 680;
       letter-spacing: -.055em;
       line-height: 1;
+      overflow-wrap: anywhere;
     }
     .side-by-side .time { font-size: clamp(1.75rem, min(14vw, 20dvh), 7rem) }
     .identity { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 1px 8px; overflow-wrap: anywhere; line-height: 1.23 }
@@ -267,26 +277,28 @@
     }
     .scramble-image { display: block; width: auto; max-width: 100%; height: clamp(30px, 7dvh, 64px); object-fit: contain }
     .pad[data-state="running"] .scramble { visibility: hidden }
-    #controls { display: grid; justify-items: center; gap: 3px; padding: 2px 0; text-align: center }
-    .board-heading { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 2px 10px }
+    #controls {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      justify-items: center;
+      padding: 2px 5px;
+      text-align: center;
+    }
+    .board-heading { display: flex; width: 100%; align-items: center; justify-content: center; gap: 4px }
+    .score-info { flex: 1; min-width: 0; line-height: 1.15 }
+    #goal-summary { display: block; font-size: .6875rem }
     #match-summary { font-size: 1.18rem; font-weight: 760; font-variant-numeric: tabular-nums; letter-spacing: -.025em }
     #controls .actions button { padding-inline: 8px; font-size: .8125rem; border-radius: 10px }
     #controls .actions button:not(.primary) { background: var(--surface); border-color: var(--line) }
     #controls .actions button:not(.primary):hover:not(:disabled) { background: var(--hover) }
     #board-home {
-      position: absolute;
-      z-index: 1;
-      top: max(10px, env(safe-area-inset-top));
-      left: max(10px, env(safe-area-inset-left));
       background: var(--control);
       border-color: var(--line);
     }
-    .side-by-side #controls { padding-inline: 46px }
-    #board-options, .side-by-side .recent-side { display: none }
     #board:not(.side-by-side) {
       --pad-inset: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
       --recent-inset: max(5px, env(safe-area-inset-left), env(safe-area-inset-right));
-      --recent-width: max(44px, 3.1125rem);
       --recent-rail: calc(var(--recent-inset) + var(--recent-width) + 6px);
       gap: 0;
       padding: 0;
@@ -307,23 +319,14 @@
     #board:not(.side-by-side):has(.recent-side:not([hidden])) .pad:last-child {
       padding-right: var(--recent-rail);
     }
-    #board:not(.side-by-side) .time { overflow-wrap: anywhere }
     #board:not(.side-by-side) .pad:first-child { padding-bottom: max(8px, env(safe-area-inset-top)) }
     #board:not(.side-by-side) .pad:last-child { padding-bottom: max(8px, env(safe-area-inset-bottom)) }
     #board:not(.side-by-side) #controls {
-      position: relative;
-      z-index: 2;
       border-block: 1px solid var(--line);
       padding-inline: max(5px, env(safe-area-inset-left), env(safe-area-inset-right));
-      gap: 0;
     }
-    #board:not(.side-by-side) .board-heading { width: 100%; align-items: center; flex-wrap: nowrap; gap: 4px }
-    #board:not(.side-by-side) .score-info { flex: 1; min-width: 0; line-height: 1.15 }
-    #board:not(.side-by-side) #goal-summary { display: block; font-size: .6875rem }
-    #board:not(.side-by-side) #board-home { position: static }
-    #board:not(.side-by-side) #board-options { display: inline-block; padding-inline: 6px; font-size: .8125rem }
-    #board-options { min-width: 44px }
-    #board:not(.side-by-side) #board-actions {
+    #board-options { min-width: 44px; padding-inline: 6px; font-size: .8125rem }
+    #board-actions {
       display: none;
       position: absolute;
       inset: 100% 5px auto auto;
@@ -335,12 +338,10 @@
       background: var(--surface);
       box-shadow: var(--shadow);
     }
-    #board[data-tools-open="true"]:not(.side-by-side) #board-actions { display: flex }
-    #board:not(.side-by-side) .recent-side {
+    #board[data-tools-open="true"] #board-actions { display: flex }
+    .recent-side {
       position: absolute;
       z-index: 1;
-      grid-column: 1 / 2;
-      right: var(--recent-inset);
       width: var(--recent-width);
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -354,23 +355,36 @@
       font-size: .75rem;
       font-variant-numeric: tabular-nums;
     }
-    .recent-side-a {
+    #board:not(.side-by-side) .recent-side {
+      grid-column: 1 / 2;
+      right: var(--recent-inset);
+    }
+    #board:not(.side-by-side) .recent-side-a {
       grid-row: 1 / 2;
       bottom: 4px;
       max-height: calc(100% - 4px - max(8px, env(safe-area-inset-top)));
       transform: rotate(180deg);
     }
-    .recent-side-b {
+    #board:not(.side-by-side) .recent-side-b {
       grid-row: 3 / 4;
       top: 4px;
       max-height: calc(100% - 4px - max(8px, env(safe-area-inset-bottom)));
     }
+    .side-by-side .recent-side {
+      top: 4px;
+      max-height: calc(100% - 8px);
+    }
+    .side-by-side .recent-side-a { grid-area: 2 / 1 / 3 / 2; right: 4px }
+    .side-by-side .recent-side-b { grid-area: 2 / 2 / 3 / 3; left: 4px }
     .recent-time { overflow-wrap: anywhere; min-width: 0; padding: 2px 0; border-radius: 5px; background: var(--control); color: var(--ink) }
     .recent-time[data-draft] { outline: 1px dashed var(--line); outline-offset: -1px }
     .recent-time[data-winner] { color: white; background: linear-gradient(145deg, var(--play-start), var(--play-end)); font-weight: 780 }
     .recent-side-b .recent-time[data-winner] { background: linear-gradient(145deg, var(--results-start), var(--results-end)) }
     #end-match { color: var(--muted) }
     .result { font-size: .8125rem; color: var(--muted) }
+    @media (orientation: portrait) {
+      .side-by-side:has(.recent-side:not([hidden])) .time { font-size: clamp(1.5rem, 9vw, 5rem) }
+    }
     @media (orientation: landscape) {
       #board:not(.side-by-side) .pad {
         gap: 3px;
@@ -879,7 +893,6 @@
     }
 
     function renderRecentRounds() {
-      if (board.classList.contains('side-by-side')) return;
       const draft = matchFinished ? [] : players.map((player, index) =>
         player.state === 'stopped' ? readResult(player, index) : null
       );
@@ -1941,7 +1954,7 @@
       roundResult.textContent = winner === null ? '比赛结束 · 平局' : '比赛结束 · ' + playerName(winner) + ' 获胜';
       roundResult.hidden = false;
       render(performance.now());
-      (board.classList.contains('side-by-side') ? editMatch : boardOptions).focus();
+      boardOptions.focus();
     }
 
     function targetReached(values) {
@@ -2026,7 +2039,7 @@
         return;
       }
       editRoundDialog.close();
-      (board.classList.contains('side-by-side') ? boardHome : boardOptions).focus();
+      boardOptions.focus();
     });
 
     const deleteRoundNote = document.querySelector('#delete-round-note');
@@ -2044,7 +2057,7 @@
         return;
       }
       deleteRoundDialog.close();
-      (board.classList.contains('side-by-side') ? boardHome : boardOptions).focus();
+      boardOptions.focus();
     });
 
     endButton.addEventListener('click', () => {
@@ -2059,7 +2072,7 @@
     document.querySelector('#cancel-discard-match').addEventListener('click', () => discardMatchDialog.close());
     discardMatchDialog.addEventListener('close', () => {
       if (currentPage === board && hasOpenMatch()) {
-        (board.classList.contains('side-by-side') ? newMatchButton : boardOptions).focus();
+        boardOptions.focus();
       }
     });
     document.querySelector('#confirm-discard-match').addEventListener('click', () => {
