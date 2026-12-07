@@ -210,6 +210,7 @@
     #board.side-by-side {
       --side-pad-inset: clamp(6px, 2dvh, 14px);
       --side-score-top: max(4px, env(safe-area-inset-top));
+      --side-results-top: calc(var(--side-score-top) + 2.75rem);
       width: 100%;
       grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
       gap: 0;
@@ -229,7 +230,7 @@
       top: var(--side-score-top);
       left: 50%;
       transform: translateX(-50%);
-      padding: 3px 12px;
+      padding: 4px 18px;
       border-radius: 999px;
       background: var(--control);
     }
@@ -309,6 +310,7 @@
       overflow-wrap: anywhere;
     }
     .scramble-image { display: block; width: auto; max-width: 100%; height: clamp(30px, 7dvh, 64px); object-fit: contain }
+    .side-by-side .scramble-image { height: min(clamp(60px, 14dvh, 128px), 22dvh) }
     .pad[data-state="running"] .scramble { visibility: hidden }
     #controls {
       position: relative;
@@ -321,6 +323,7 @@
     .board-heading { display: flex; width: 100%; align-items: center; justify-content: center; gap: 4px }
     .score-info { flex: 1; min-width: 0; line-height: 1.15 }
     #match-summary { font-size: 1.18rem; font-weight: 760; font-variant-numeric: tabular-nums; letter-spacing: -.025em }
+    .side-by-side #match-summary { font-size: 1.77rem }
     #controls .actions button { padding-inline: 8px; font-size: .8125rem; border-radius: 10px }
     #controls .actions button:not(.primary) { background: var(--surface); border-color: var(--line) }
     #controls .actions button:not(.primary):hover:not(:disabled) { background: var(--hover) }
@@ -404,8 +407,8 @@
       max-height: calc(100% - 4px - max(8px, env(safe-area-inset-bottom)));
     }
     .side-by-side .recent-side {
-      top: calc(var(--side-score-top) + 2rem);
-      max-height: calc(100% - var(--side-score-top) - 2rem - max(4px, env(safe-area-inset-bottom)));
+      top: var(--side-results-top);
+      max-height: calc(100% - var(--side-results-top) - max(4px, env(safe-area-inset-bottom)));
     }
     .side-by-side .recent-side-a { grid-area: 1 / 1 / 2 / 2; right: 4px }
     .side-by-side .recent-side-b { grid-area: 1 / 2 / 2 / 3; left: 4px }
