@@ -367,6 +367,7 @@
     .history-scoreboard .history-score { font-size: clamp(1.9rem, 9vw, 3.15rem); letter-spacing: -.055em }
     #history-detail > .history-meta { margin: 6px 0; text-align: center }
     #history-detail > h2 { margin: 18px 2px 8px }
+    .history-delete { display: flex; justify-content: flex-end; margin: 8px 0 }
     .history-round { margin: 7px 0; padding: 0 12px 10px; overflow-wrap: anywhere; border-radius: 13px }
     .history-round:not([open]) { padding-bottom: 0 }
     .history-round summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 650 }
@@ -537,10 +538,23 @@
       </div>
       <button id="close-history" type="button">返回</button>
     </div>
+    <p id="history-feedback" class="history-meta" role="status" hidden></p>
     <p id="history-empty" hidden>还没有已确认的比赛成绩。</p>
     <ul id="history-list" class="history-list"></ul>
     <div id="history-detail" hidden></div>
   </section>
+  <dialog id="delete-match-dialog" aria-labelledby="delete-match-title" aria-describedby="delete-match-description">
+    <div class="page-title">
+      <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
+      <h2 id="delete-match-title">删除整场对局？</h2>
+    </div>
+    <p id="delete-match-description"></p>
+    <p id="delete-match-error" role="alert" hidden>删除失败，请检查浏览器存储权限后重试。</p>
+    <div class="actions">
+      <button id="cancel-delete-match" type="button" autofocus>取消</button>
+      <button id="confirm-delete-match" class="danger" type="button">删除整场</button>
+    </div>
+  </dialog>
   <main id="board" hidden>
     <section class="pad" data-state="idle" aria-label="选手 A 计时区">
       <div class="identity">
@@ -896,9 +910,13 @@
     const historyList = document.querySelector('#history-list');
     const historyEmpty = document.querySelector('#history-empty');
     const historyDetail = document.querySelector('#history-detail');
+    const historyFeedback = document.querySelector('#history-feedback');
     const historyTitle = document.querySelector('#history-title');
     const openHistoryButton = document.querySelector('#open-history');
     const closeHistoryButton = document.querySelector('#close-history');
+    const deleteMatchDialog = document.querySelector('#delete-match-dialog');
+    const deleteMatchDescription = document.querySelector('#delete-match-description');
+    const deleteMatchError = document.querySelector('#delete-match-error');
     const statsPage = document.querySelector('#stats');
     const openStatsButton = document.querySelector('#open-stats');
     const closeStatsButton = document.querySelector('#close-stats');
@@ -938,6 +956,8 @@
     let currentPage = homePage;
     let statsBack;
     let historyBack;
+    let viewedMatchId;
+    let pendingDeletion;
 
     function showPage(page, focus) {
       currentPage = page;
@@ -1118,7 +1138,12 @@
         rounds: nextRounds
       };
       try {
-        localStorage.setItem(historyKeyPrefix + matchId, JSON.stringify(record));
+        const key = historyKeyPrefix + matchId;
+        if (rounds.length && localStorage.getItem(key) === null) {
+          dropDeletedMatch(matchId);
+          return false;
+        }
+        localStorage.setItem(key, JSON.stringify(record));
         return true;
       } catch {
         roundResult.textContent = '战绩未保存。请检查浏览器本地存储后重试。';
@@ -1521,8 +1546,10 @@
     }
 
     function showHistoryDetail(record) {
+      viewedMatchId = record.id;
       historyList.hidden = true;
       historyEmpty.hidden = true;
+      historyFeedback.hidden = true;
       historyDetail.hidden = false;
       historyTitle.textContent = demoMode ? '对局详情 · 演示' : '对局详情';
       closeHistoryButton.textContent = '返回列表';
@@ -1533,12 +1560,25 @@
         historyElement('strong', record.scores.join(' : '), 'history-score'),
         historyElement('strong', record.players[1].name, 'score-b')
       );
+      const deletionActions = historyElement('div', '', 'history-delete');
+      const deleteButton = historyElement('button', '删除整场对局', 'danger');
+      deleteButton.type = 'button';
+      deleteButton.addEventListener('click', () => {
+        pendingDeletion = record.id;
+        const activeNote = record.id === matchId && hasOpenMatch() ? '正在进行的这场比赛也会结束。' : '';
+        deleteMatchDescription.textContent = historyOpponentNames(record) + ' · ' + record.scores.join(' : ') +
+          '。这场对局及其全部轮次会永久删除，双方的统计和让秒建议将重新计算。' + activeNote;
+        deleteMatchError.hidden = true;
+        deleteMatchDialog.showModal();
+      });
+      deletionActions.append(deleteButton);
       historyDetail.replaceChildren(
         scoreboard,
         historyElement('p', record.players.map(player => player.event).join(' vs ') + ' · ' +
           historyDate.format(record.startedAt), 'history-meta'),
         historyElement('p', (record.endedAt ? '已结束' : '未结束') + ' · ' +
           (record.target === null ? '无目标分' : '先到 ' + record.target + ' 分'), 'history-meta'),
+        deletionActions,
         renderMatchTimeline(record, timeline),
         renderHistoryStats(record),
         renderRoundTable(record),
@@ -1564,9 +1604,12 @@
     }
 
     function showHistoryList() {
+      viewedMatchId = undefined;
       historyTitle.textContent = demoMode ? '历史对局 · 演示' : '历史对局';
       closeHistoryButton.textContent = '返回';
       historyDetail.hidden = true;
+      historyDetail.replaceChildren();
+      historyFeedback.hidden = true;
       historyList.hidden = false;
       historyList.replaceChildren();
       historyEmpty.hidden = false;
@@ -1614,6 +1657,65 @@
         return;
       }
       showPage(historyBack.page, historyBack.button);
+    });
+
+    function dropDeletedMatch(id) {
+      if (id !== matchId) return;
+      matchId = undefined;
+      scrambleRequest++;
+      rounds = [];
+      scores = [0, 0];
+      roundConfirmed = false;
+      matchFinished = false;
+      resetRound();
+      homeResume.hidden = true;
+      if (historyBack?.page === board) historyBack = {page: resultsMenu, button: resultsHistory};
+      if (currentPage === board) {
+        if (handicapDialog.open) handicapDialog.close();
+        showPage(homePage, homePlay);
+      }
+    }
+
+    function refreshAfterDeletion(id) {
+      dropDeletedMatch(id);
+      updateRecommendation();
+      if (currentPage === statsPage) showPersonalStats();
+      if (currentPage === historyPage && (!viewedMatchId || viewedMatchId === id)) {
+        showHistoryList();
+        historyFeedback.textContent = '对局已删除。';
+        historyFeedback.hidden = false;
+        closeHistoryButton.focus();
+      }
+    }
+
+    document.querySelector('#cancel-delete-match').addEventListener('click', () => deleteMatchDialog.close());
+    document.querySelector('#confirm-delete-match').addEventListener('click', () => {
+      if (!deleteMatchDialog.open || !pendingDeletion) return;
+      const id = pendingDeletion;
+      try {
+        localStorage.removeItem(historyKeyPrefix + id);
+      } catch {
+        deleteMatchError.hidden = false;
+        return;
+      }
+      deleteMatchDialog.close();
+      pendingDeletion = undefined;
+      refreshAfterDeletion(id);
+    });
+    window.addEventListener('storage', event => {
+      if (event.key?.startsWith(historyKeyPrefix) && event.newValue === null) {
+        const id = event.key.slice(historyKeyPrefix.length);
+        if (id === matchId) {
+          try {
+            // A round confirmation in this tab may have written the match before this event arrived.
+            localStorage.removeItem(event.key);
+          } catch {
+            // Still stop the local match if storage is no longer accessible.
+          }
+        }
+        if (pendingDeletion === id && deleteMatchDialog.open) deleteMatchDialog.close();
+        refreshAfterDeletion(id);
+      }
     });
 
     function getHandicap(side, seconds) {
