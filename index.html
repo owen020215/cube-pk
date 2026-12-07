@@ -3,50 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#101116" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f3f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12121a" media="(prefers-color-scheme: dark)">
   <title>魔方 PK · 双人计时</title>
   <style>
     :root {
       color-scheme: light dark;
-      --canvas: #f3f4f6;
+      --canvas: #f4f3f8;
       --surface: #ffffff;
-      --control: #f2f3f6;
-      --hover: #e8ebf2;
+      --control: #f1f0f6;
+      --hover: #eae7f2;
       --ink: #161c29;
       --muted: #525d70;
-      --line: #dce1e9;
-      --accent: #294ec8;
+      --line: #e0dfea;
+      --accent: #5557a6;
       --accent-ink: #fff;
-      --first: #2958bc;
-      --second: #86510b;
+      --first: #5550a3;
+      --second: #23695f;
       --trend: #007a65;
       --waiting: #ce910e;
       --ready: #0b9a65;
       --danger: #ae2838;
       --danger-bg: #fff0f1;
-      --shadow: 0 1px 2px #13234009, 0 8px 26px #13234008;
+      --shadow: 0 1px 2px #231a4109, 0 8px 26px #231a4108;
+      --play-start: #535eb2;
+      --play-end: #805e9f;
+      --results-start: #2e778d;
+      --results-end: #397b6b;
       --radius: 20px;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --canvas: #101116;
+        --canvas: #12121a;
         --surface: #1b1d25;
         --control: #252935;
         --hover: #303747;
         --ink: #f1f3f9;
         --muted: #b1b9ca;
         --line: #3b4150;
-        --accent: #a9bbff;
-        --accent-ink: #142043;
-        --first: #a1bdff;
-        --second: #f3ca8a;
+        --accent: #c5baf6;
+        --accent-ink: #272044;
+        --first: #c5baf6;
+        --second: #92d7ca;
         --trend: #85e1c8;
         --waiting: #f6c554;
         --ready: #62dda6;
         --danger: #ffc2c8;
         --danger-bg: #3c252e;
         --shadow: 0 1px 2px #0003, 0 8px 26px #0002;
+        --play-start: #4a549f;
+        --play-end: #745591;
+        --results-start: #2a6b81;
+        --results-end: #316e60;
       }
     }
     * { box-sizing: border-box }
@@ -139,9 +147,11 @@
       line-height: 1.1;
       letter-spacing: -.035em;
       color: white;
+      border-color: #ffffff35;
+      box-shadow: inset 0 1px 0 #ffffff24, 0 8px 20px #211a381a;
     }
-    #home-play { background: #294ec8 }
-    #home-results { background: #107065 }
+    #home-play { background: linear-gradient(145deg, var(--play-start), var(--play-end)) }
+    #home-results { background: linear-gradient(145deg, var(--results-start), var(--results-end)) }
     #home-resume { font-size: clamp(.875rem, 3.5vw, 1.05rem); letter-spacing: 0; opacity: .9 }
     .results-links { display: grid; gap: 10px }
     .results-links button { min-height: 68px; text-align: left; padding-inline: 18px; background: var(--surface); border-color: var(--line) }
