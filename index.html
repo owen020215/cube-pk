@@ -281,6 +281,7 @@
       box-shadow: inset 0 0 0 6px var(--ready);
     }
     .pad[data-state="running"] { border-color: var(--accent) }
+    .timer-readout { justify-self: center; min-width: 0; max-width: 100% }
     .time {
       font-size: clamp(2.5rem, min(19vw, 17dvh), 7.5rem);
       font-variant-numeric: tabular-nums;
@@ -288,6 +289,14 @@
       letter-spacing: -.055em;
       line-height: 1;
       overflow-wrap: anywhere;
+    }
+    .timer-ao5 {
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: .75rem;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
     }
     .side-by-side .time { font-size: clamp(1.75rem, min(14vw, 20dvh), 7rem) }
     .identity { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 1px 8px; overflow-wrap: anywhere; line-height: 1.23 }
@@ -706,7 +715,10 @@
         <span class="scramble-code"></span>
         <img class="scramble-image" alt="" hidden>
       </div>
-      <div class="time">0.00</div>
+      <div class="timer-readout">
+        <div class="time">0.00</div>
+        <div class="timer-ao5">Ao5 —</div>
+      </div>
       <div class="status"></div>
     </section>
     <header id="controls">
@@ -740,7 +752,10 @@
         <span class="scramble-code"></span>
         <img class="scramble-image" alt="" hidden>
       </div>
-      <div class="time">0.00</div>
+      <div class="timer-readout">
+        <div class="time">0.00</div>
+        <div class="timer-ao5">Ao5 —</div>
+      </div>
       <div class="status"></div>
     </section>
   </main>
@@ -822,6 +837,7 @@
     const players = Array.from(document.querySelectorAll('.pad'), pad => ({
       pad,
       time: pad.querySelector('.time'),
+      ao5: pad.querySelector('.timer-ao5'),
       status: pad.querySelector('.status'),
       scrambleCode: pad.querySelector('.scramble-code'),
       scrambleImage: pad.querySelector('.scramble-image'),
@@ -898,6 +914,8 @@
       for (const [index, player] of players.entries()) {
         const times = rounds.map(round => solveTime(round.results[index]));
         player.stats.textContent = '中位数 ' + displayStat(medianTime(times));
+        const ao5 = times.length < 5 ? null : trimmedTime(times.slice(-5), 1);
+        player.ao5.textContent = 'Ao5 ' + displayStat(ao5);
       }
     }
 
