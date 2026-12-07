@@ -208,6 +208,11 @@
     .score-slider { padding: 0; accent-color: #a8e7bf }
     .score-legend { overflow-wrap: anywhere }
     .match-stat-table { table-layout: fixed; overflow-wrap: anywhere }
+    .round-table { table-layout: fixed; overflow-wrap: anywhere }
+    .round-table th:first-child { width: 3rem }
+    .round-table thead th:last-child { width: 24% }
+    .round-table td:nth-child(2), .round-table td:nth-child(3) { white-space: nowrap }
+    .round-table td small { display: block; color: #e0e9f6; font-size: .75rem }
     .history-round {
       margin: 8px 0;
       padding: 12px;
@@ -1287,6 +1292,39 @@
       return panel;
     }
 
+    function renderRoundTable(record) {
+      const panel = historyElement('section', '', 'stats-panel');
+      panel.setAttribute('aria-labelledby', 'history-round-table-title');
+      const title = historyElement('h2', '逐轮成绩');
+      title.id = 'history-round-table-title';
+      const table = document.createElement('table');
+      table.className = 'average-table round-table';
+      const head = table.createTHead().insertRow();
+      for (const label of ['轮次', ...record.players.map(player => player.name), '胜负']) {
+        const cell = historyElement('th', label);
+        cell.scope = 'col';
+        head.append(cell);
+      }
+      const body = table.createTBody();
+      for (const [index, round] of record.rounds.entries()) {
+        const row = body.insertRow();
+        const turn = historyElement('th', String(index + 1));
+        turn.scope = 'row';
+        row.append(turn);
+        for (const result of round.results) {
+          const time = historyElement('td', displayStat(solveTime(result)));
+          if (result.penalty === 'plus2') time.append(historyElement('small', '含 +2'));
+          row.append(time);
+        }
+        const winner = round.winner;
+        row.append(winner === null ? historyElement('td', '平局') : historyElement(
+          'td', record.players[winner].name + ' 胜', winner === 0 ? 'score-a' : 'score-b'
+        ));
+      }
+      panel.append(title, table, historyElement('p', '用时含罚时，胜负按让秒后的成绩判定。', 'history-meta'));
+      return panel;
+    }
+
     function showHistoryDetail(record) {
       historyList.hidden = true;
       historyEmpty.hidden = true;
@@ -1308,7 +1346,8 @@
           (record.target === null ? '无目标分' : '先到 ' + record.target + ' 分'), 'history-meta'),
         renderMatchTimeline(record, timeline),
         renderHistoryStats(record),
-        historyElement('h2', '逐轮成绩')
+        renderRoundTable(record),
+        historyElement('h2', '逐轮详情')
       );
       for (const [index, round] of record.rounds.entries()) {
         const detail = document.createElement('details');
