@@ -997,11 +997,16 @@
       renderMatchControls();
       renderRoundStats();
       renderRecentRounds();
-      for (const player of players) {
-        const elapsed = player.state === 'running'
-          ? Math.max(0, now - player.startedAt) : player.elapsed;
+      const lastRound = rounds.at(-1);
+      for (const [index, player] of players.entries()) {
+        let measured = lastRound?.results[index].measured ?? 0;
+        if (player.state === 'running') {
+          measured = Math.floor(Math.max(0, now - player.startedAt) / 10);
+        } else if (player.state === 'stopped') {
+          measured = Math.floor(player.elapsed / 10);
+        }
         player.pad.dataset.state = player.state;
-        player.time.textContent = formatTime(Math.floor(elapsed / 10));
+        player.time.textContent = formatTime(measured);
         player.status.textContent = {
           idle: { loading: '准备打乱中', error: '点「重试打乱」继续', ready: '' }[scrambleState],
           holding: '继续长按',
@@ -1088,6 +1093,7 @@
         if (bothReady) {
           player.startedAt = event.timeStamp;
           player.state = 'running';
+          player.time.textContent = formatTime(0);
         } else {
           player.state = 'idle';
         }
