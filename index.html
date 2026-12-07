@@ -209,28 +209,43 @@
     }
     #board.side-by-side {
       --side-pad-inset: clamp(6px, 2dvh, 14px);
+      --side-score-top: max(4px, env(safe-area-inset-top));
       width: 100%;
-      grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+      grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
       gap: 0;
       padding: 0;
     }
     .side-by-side #controls {
-      grid-area: 1 / 1 / 2 / -1;
-      padding: max(2px, env(safe-area-inset-top)) max(5px, env(safe-area-inset-right))
+      position: absolute;
+      inset: 0 0 auto;
+      pointer-events: none;
+      padding: calc(var(--side-score-top) + 1.75rem) max(5px, env(safe-area-inset-right))
         2px max(5px, env(safe-area-inset-left));
+    }
+    .side-by-side #controls button, .side-by-side #board-actions { pointer-events: auto }
+    .side-by-side #board-home { margin-inline-end: auto }
+    .side-by-side .score-info {
+      position: absolute;
+      top: var(--side-score-top);
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: var(--control);
     }
     .side-by-side .pad {
       border-radius: 0;
       grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
       padding: var(--side-pad-inset);
+      padding-top: calc(var(--side-score-top) + 1.75rem);
       padding-bottom: max(var(--side-pad-inset), env(safe-area-inset-bottom));
     }
     .side-by-side .pad:first-child {
-      grid-area: 2 / 1 / 3 / 2;
+      grid-area: 1 / 1 / 2 / 2;
       padding-left: max(var(--side-pad-inset), env(safe-area-inset-left));
     }
     .side-by-side .pad:last-child {
-      grid-area: 2 / 2 / 3 / 3;
+      grid-area: 1 / 2 / 2 / 3;
       padding-right: max(var(--side-pad-inset), env(safe-area-inset-right));
     }
     .side-by-side:has(.recent-side:not([hidden])) .pad:first-child { padding-right: calc(var(--recent-width) + 10px) }
@@ -389,11 +404,11 @@
       max-height: calc(100% - 4px - max(8px, env(safe-area-inset-bottom)));
     }
     .side-by-side .recent-side {
-      top: 4px;
-      max-height: calc(100% - 8px);
+      top: calc(var(--side-score-top) + 2rem);
+      max-height: calc(100% - var(--side-score-top) - 2rem - max(4px, env(safe-area-inset-bottom)));
     }
-    .side-by-side .recent-side-a { grid-area: 2 / 1 / 3 / 2; right: 4px }
-    .side-by-side .recent-side-b { grid-area: 2 / 2 / 3 / 3; left: 4px }
+    .side-by-side .recent-side-a { grid-area: 1 / 1 / 2 / 2; right: 4px }
+    .side-by-side .recent-side-b { grid-area: 1 / 2 / 2 / 3; left: 4px }
     .recent-time { overflow-wrap: anywhere; min-width: 0; padding: 2px 0; border-radius: 5px; background: var(--control); color: var(--ink) }
     .recent-time[data-draft] { outline: 1px dashed var(--line); outline-offset: -1px }
     .recent-time[data-winner] { color: white; background: linear-gradient(145deg, var(--play-start), var(--play-end)); font-weight: 780 }
