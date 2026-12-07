@@ -229,8 +229,14 @@
     .side-by-side .pad:first-child { transform: none }
     .pad:first-child .player-name { color: var(--first) }
     .pad:last-child .player-name { color: var(--second) }
-    .pad[data-state="holding"], .pad[data-state="ready"] { border-color: var(--waiting) }
-    #board[data-both-ready="true"] .pad[data-state="ready"] { border-color: var(--ready) }
+    .pad[data-state="holding"], .pad[data-state="ready"] {
+      border-color: var(--waiting);
+      box-shadow: inset 0 0 0 3px var(--waiting);
+    }
+    #board[data-both-ready="true"] .pad[data-state="ready"] {
+      border-color: var(--ready);
+      box-shadow: inset 0 0 0 6px var(--ready);
+    }
     .pad[data-state="running"] { border-color: var(--accent) }
     .time {
       font-size: clamp(2.5rem, min(19vw, 17dvh), 7.5rem);
