@@ -58,6 +58,7 @@
     .side-by-side .time { font-size: clamp(1.5rem, 8vw, 5rem) }
     .identity { display: grid; gap: 3px; overflow-wrap: anywhere }
     .event, .goal { color: #e0e9f6; font-size: .875rem }
+    .match-stats { color: #e0e9f6; font-size: .75rem }
     .scramble {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -86,6 +87,7 @@
       #board:not(.side-by-side) .scramble { grid-area: 1 / 2 / 4 / 3 }
       #board:not(.side-by-side) .time { grid-column: 1 }
       #board:not(.side-by-side) .status { grid-column: 1 }
+      #board:not(.side-by-side) .penalty { grid-column: 1 }
       #board:not(.side-by-side) .scramble-image { height: clamp(48px, 22dvh, 110px) }
     }
     .pad[data-state="running"] .scramble { visibility: hidden }
@@ -119,7 +121,7 @@
       cursor: pointer;
     }
     button:disabled { opacity: .5; cursor: default }
-    #setup, #history {
+    #setup, #history, #stats {
       width: min(100%, 640px);
       margin: auto;
       padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
@@ -144,6 +146,14 @@
     #setup-error { color: #ffd095; margin: 0 }
     .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px }
     .page-heading h1 { margin: 0 }
+    .page-heading .actions { justify-content: flex-end }
+    .recommendation { display: grid; gap: 8px }
+    .recommendation p { margin: 0 }
+    #apply-recommendation { justify-self: start }
+    .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+    .metrics div { padding: 12px; border-radius: 10px; background: #192840 }
+    .metrics dt { font-size: .875rem; color: #e0e9f6 }
+    .metrics dd { margin: 4px 0 0; font-weight: 750; font-variant-numeric: tabular-nums }
     .history-list { display: grid; gap: 8px; padding: 0; list-style: none }
     .history-list button {
       width: 100%;
@@ -171,7 +181,10 @@
   <section id="setup" aria-labelledby="setup-title">
     <div class="page-heading">
       <h1 id="setup-title">魔方 PK</h1>
-      <button id="open-history" type="button">历史战绩</button>
+      <div class="actions">
+        <button id="open-stats" type="button">个人成绩</button>
+        <button id="open-history" type="button">历史战绩</button>
+      </div>
     </div>
     <form id="match-setup">
       <div class="columns">
@@ -218,9 +231,25 @@
           <input id="default-handicap-seconds" type="number" min="0" step="0.01" inputmode="decimal" value="0" required>
         </label>
       </div>
+      <div class="recommendation">
+        <p class="history-meta" id="handicap-recommendation" aria-live="polite"></p>
+        <button id="apply-recommendation" type="button" hidden>采用建议</button>
+      </div>
       <p id="setup-error" role="alert" hidden></p>
       <button class="primary" type="submit">进入计时</button>
     </form>
+  </section>
+  <section id="stats" aria-labelledby="stats-title" hidden>
+    <div class="page-heading">
+      <h1 id="stats-title">个人成绩</h1>
+      <button id="close-stats" type="button">返回</button>
+    </div>
+    <div class="columns" id="stats-filters">
+      <label>选手<select id="stats-profile"></select></label>
+      <label>项目<select id="stats-event"></select></label>
+    </div>
+    <p id="stats-message" class="history-meta"></p>
+    <dl class="metrics" id="stats-values"></dl>
   </section>
   <section id="history" aria-labelledby="history-title" hidden>
     <div class="page-heading">
@@ -233,7 +262,10 @@
   </section>
   <main id="board" hidden>
     <section class="pad" data-state="idle" aria-label="选手 A 计时区">
-      <div class="identity"><strong class="player-name">选手 A</strong><span class="event">三阶</span></div>
+      <div class="identity">
+        <strong class="player-name">选手 A</strong><span class="event">三阶</span>
+        <span class="match-stats"></span>
+      </div>
       <div class="scramble" aria-label="选手 A 的打乱">
         <span class="scramble-code"></span>
         <img class="scramble-image" alt="" hidden>
@@ -260,7 +292,10 @@
       </div>
     </header>
     <section class="pad" data-state="idle" aria-label="选手 B 计时区">
-      <div class="identity"><strong class="player-name">选手 B</strong><span class="event">三阶</span></div>
+      <div class="identity">
+        <strong class="player-name">选手 B</strong><span class="event">三阶</span>
+        <span class="match-stats"></span>
+      </div>
       <div class="scramble" aria-label="选手 B 的打乱">
         <span class="scramble-code"></span>
         <img class="scramble-image" alt="" hidden>
@@ -304,6 +339,7 @@
       scrambleCode: pad.querySelector('.scramble-code'),
       scrambleImage: pad.querySelector('.scramble-image'),
       penalty: pad.querySelector('.penalty select'),
+      stats: pad.querySelector('.match-stats'),
       state: 'idle',
       pointerId: null,
       heldAt: 0,
@@ -322,6 +358,7 @@
     let roundHandicap = {side: 0, time: 0};
     let matchId;
     let matchStartedAt;
+    let renderedStatsRounds;
 
     function playerName(index) {
       return match.names[index] || fields[index].guest;
@@ -329,6 +366,45 @@
 
     function formatTime(hundredths) {
       return (hundredths / 100).toFixed(2);
+    }
+
+    function solveTime(result) {
+      return result.penalty === 'dnf' ? Infinity : result.measured + (result.penalty === 'plus2' ? 200 : 0);
+    }
+
+    function medianTime(times) {
+      if (!times.length) return null;
+      const sorted = [...times].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+
+    function trimmedTime(times, trim) {
+      const kept = [...times].sort((a, b) => a - b).slice(trim, times.length - trim);
+      return kept.reduce((sum, time) => sum + time, 0) / kept.length;
+    }
+
+    function sessionAverage(times) {
+      return times.length < 5 ? null : trimmedTime(times, Math.ceil(times.length * 0.05));
+    }
+
+    function rollingAverage(times, size) {
+      return times.length < size ? null : trimmedTime(times.slice(-size), 1);
+    }
+
+    function displayStat(time) {
+      if (time === null) return '—';
+      return time === Infinity ? 'DNF' : formatTime(Math.round(time)) + ' 秒';
+    }
+
+    function renderRoundStats() {
+      if (renderedStatsRounds === rounds) return;
+      renderedStatsRounds = rounds;
+      for (const [index, player] of players.entries()) {
+        const times = rounds.map(round => solveTime(round.results[index]));
+        player.stats.textContent = '中位 ' + displayStat(medianTime(times)) +
+          ' · 平均 ' + displayStat(sessionAverage(times));
+      }
     }
 
     function isRoundIdle() {
@@ -343,13 +419,14 @@
       const measured = Math.floor(player.elapsed / 10);
       const penalty = player.penalty.value;
       const handicap = roundHandicap.side === index ? roundHandicap.time : 0;
-      return {
+      const result = {
         scramble: player.scrambleCode.textContent,
         measured,
         penalty,
-        handicap,
-        adjusted: penalty === 'dnf' ? null : measured + (penalty === 'plus2' ? 200 : 0) + handicap
+        handicap
       };
+      result.adjusted = penalty === 'dnf' ? null : solveTime(result) + handicap;
+      return result;
     }
 
     function winnerOf([a, b]) {
@@ -392,6 +469,7 @@
     function render(now) {
       board.dataset.bothReady = String(bothReady);
       renderMatchControls();
+      renderRoundStats();
       for (const [index, player] of players.entries()) {
         const elapsed = player.state === 'running'
           ? Math.max(0, now - player.startedAt) : player.elapsed;
@@ -519,6 +597,15 @@
     const historyTitle = document.querySelector('#history-title');
     const openHistoryButton = document.querySelector('#open-history');
     const closeHistoryButton = document.querySelector('#close-history');
+    const statsPage = document.querySelector('#stats');
+    const openStatsButton = document.querySelector('#open-stats');
+    const statsFilters = document.querySelector('#stats-filters');
+    const statsProfile = document.querySelector('#stats-profile');
+    const statsEvent = document.querySelector('#stats-event');
+    const statsMessage = document.querySelector('#stats-message');
+    const statsValues = document.querySelector('#stats-values');
+    const recommendationText = document.querySelector('#handicap-recommendation');
+    const applyRecommendationButton = document.querySelector('#apply-recommendation');
     const form = document.querySelector('#match-setup');
     const layout = document.querySelector('#match-layout');
     const goal = document.querySelector('#match-goal');
@@ -606,6 +693,131 @@
       if (className) element.className = className;
       return element;
     }
+
+    function profilePerformance(records, profile, event) {
+      const attempts = [];
+      let wins = 0, losses = 0, draws = 0;
+      for (const record of records) {
+        const side = record.players.findIndex(player => player.profile === profile && player.event === event);
+        if (side === -1) continue;
+        for (const round of record.rounds) {
+          attempts.push({
+            time: solveTime(round.results[side]), at: round.confirmedAt ?? record.startedAt
+          });
+        }
+        if (record.endedAt) {
+          const own = record.scores[side];
+          const opponent = record.scores[1 - side];
+          if (own > opponent) wins++;
+          else if (own < opponent) losses++;
+          else draws++;
+        }
+      }
+      return {
+        times: attempts.sort((a, b) => a.at - b.at).map(attempt => attempt.time),
+        wins, losses, draws
+      };
+    }
+
+    function showPersonalStats() {
+      statsValues.replaceChildren();
+      statsFilters.hidden = profiles.length === 0;
+      if (!profiles.length) {
+        statsMessage.textContent = '新增选手并确认成绩后，可以在这里查看个人统计。';
+        return;
+      }
+      let performance;
+      try {
+        performance = profilePerformance(readHistory(), statsProfile.value, statsEvent.value);
+      } catch {
+        statsMessage.textContent = '无法读取本地战绩。';
+        return;
+      }
+      const {times, wins, losses, draws} = performance;
+      const valid = times.filter(Number.isFinite);
+      const best = valid.reduce((fastest, time) => Math.min(fastest, time), Infinity);
+      const completed = wins + losses + draws;
+      statsMessage.textContent = times.length ? '' : '这个选手在该项目还没有已确认的成绩。';
+      const metrics = [
+        ['有效还原', String(valid.length)],
+        ['最快单次', displayStat(valid.length ? best : null)],
+        ['中位数', displayStat(medianTime(times))],
+        ['平均用时（截尾）', displayStat(sessionAverage(times))],
+        ['最近 Ao5', displayStat(rollingAverage(times, 5))],
+        ['最近 Ao12', displayStat(rollingAverage(times, 12))],
+        ['已结束 PK', wins + ' 胜 · ' + losses + ' 负 · ' + draws + ' 平'],
+        ['胜率', completed ? (100 * wins / completed).toFixed(1) + '%' : '—']
+      ];
+      for (const [label, value] of metrics) {
+        const item = document.createElement('div');
+        item.append(historyElement('dt', label), historyElement('dd', value));
+        statsValues.append(item);
+      }
+    }
+
+    openStatsButton.addEventListener('click', () => {
+      const profile = statsProfile.value || match.names[0];
+      const event = statsEvent.value || match.events[0];
+      statsProfile.replaceChildren(...profiles.map(name => new Option(name, name)));
+      statsEvent.replaceChildren(...events.map(name => new Option(name, name)));
+      statsProfile.value = profiles.includes(profile) ? profile : profiles[0] ?? '';
+      statsEvent.value = event;
+      showPersonalStats();
+      setup.hidden = true;
+      statsPage.hidden = false;
+      document.querySelector('#close-stats').focus();
+    });
+    statsProfile.addEventListener('change', showPersonalStats);
+    statsEvent.addEventListener('change', showPersonalStats);
+    document.querySelector('#close-stats').addEventListener('click', () => {
+      statsPage.hidden = true;
+      setup.hidden = false;
+      openStatsButton.focus();
+    });
+
+    let recommendation = null;
+    function updateRecommendation() {
+      recommendation = null;
+      applyRecommendationButton.hidden = true;
+      const names = fields.map(field => field.profile.value.startsWith('profile:')
+        ? field.profile.value.slice('profile:'.length) : '');
+      if (!names.every(Boolean) || names[0] === names[1]) {
+        recommendationText.textContent = '选择两位不同的已保存选手，查看历史让秒建议。';
+        return;
+      }
+      let samples;
+      try {
+        const records = readHistory();
+        samples = fields.map((field, index) =>
+          profilePerformance(records, names[index], field.event.value).times.slice(-24));
+      } catch {
+        recommendationText.textContent = '无法读取本地战绩，仍可手动设置让秒。';
+        return;
+      }
+      const sampleNote = '（A ' + samples[0].length + ' 条，B ' + samples[1].length + ' 条）';
+      const medians = samples.map(medianTime);
+      if (samples.some(times => !times.length)) {
+        recommendationText.textContent = '暂无让秒建议 · 缺少该项目的历史成绩' + sampleNote;
+        return;
+      }
+      if (!medians.every(Number.isFinite)) {
+        recommendationText.textContent = '暂无让秒建议 · 一方或双方的中位数为 DNF' + sampleNote;
+        return;
+      }
+      const difference = medians[1] - medians[0];
+      recommendation = {side: difference >= 0 ? 0 : 1, time: Math.round(Math.abs(difference))};
+      const mark = samples.some(times => times.length < 24) ? ' *' : '';
+      recommendationText.textContent = (recommendation.time
+        ? '建议给 ' + names[recommendation.side] + ' 加 ' + formatTime(recommendation.time) + ' 秒'
+        : '建议不让秒') + mark + sampleNote + (mark ? '。* 样本不足，建议可能波动。' : '');
+      applyRecommendationButton.hidden = false;
+    }
+    applyRecommendationButton.addEventListener('click', () => {
+      if (!recommendation) return;
+      defaultHandicapSide.value = String(recommendation.side);
+      defaultHandicapSeconds.value = formatTime(recommendation.time);
+      defaultHandicapSeconds.setCustomValidity('');
+    });
 
     function historyOpponentNames(record) {
       return record.players.map(player => player.name).join(' vs ');
@@ -892,6 +1104,7 @@
       defaultHandicapSeconds.setCustomValidity('');
       updateGoal();
       errorMessage.hidden = true;
+      updateRecommendation();
     }
 
     for (const field of fields) {
@@ -899,8 +1112,10 @@
       field.profile.addEventListener('change', () => {
         updateNickname(field);
         errorMessage.hidden = true;
+        updateRecommendation();
         if (field.profile.value === 'new') field.nickname.focus();
       });
+      field.event.addEventListener('change', updateRecommendation);
       field.nickname.addEventListener('input', () => {
         field.nickname.setCustomValidity('');
         errorMessage.hidden = true;
