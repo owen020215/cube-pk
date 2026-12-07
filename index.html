@@ -666,6 +666,7 @@
         <button id="delete-last-round" type="button" class="danger">删掉上一把</button>
         <button id="reset" type="button" hidden>重开正在计时的这轮</button>
         <button id="end-match" type="button">结束比赛</button>
+        <button id="new-match" type="button">开始新对局</button>
         <button id="match-history" type="button" hidden>查看对局</button>
       </div>
     </header>
@@ -682,6 +683,15 @@
       <div class="status"></div>
     </section>
   </main>
+  <dialog id="discard-match-dialog" aria-labelledby="discard-match-title" aria-describedby="discard-match-description">
+    <h2 id="discard-match-title">开始新对局？</h2>
+    <p id="discard-match-description">当前对局和双方的本场成绩将被删除，并从历史对局和个人统计中移除。</p>
+    <p id="discard-match-error" role="alert" hidden>删除失败，请检查浏览器存储权限后重试。</p>
+    <div class="actions">
+      <button id="cancel-discard-match" type="button" autofocus>取消</button>
+      <button id="confirm-discard-match" class="danger" type="button">删除并开始新对局</button>
+    </div>
+  </dialog>
   <dialog id="edit-round-dialog" aria-labelledby="edit-round-title">
     <form id="edit-round-form">
       <div class="page-title">
@@ -730,6 +740,9 @@
     const holdDuration = 500;
     const board = document.querySelector('#board');
     const editMatch = document.querySelector('#edit-match');
+    const newMatchButton = document.querySelector('#new-match');
+    const discardMatchDialog = document.querySelector('#discard-match-dialog');
+    const discardMatchError = document.querySelector('#discard-match-error');
     const nextScramble = document.querySelector('#next-scramble');
     const resetButton = document.querySelector('#reset');
     const deleteLastRoundButton = document.querySelector('#delete-last-round');
@@ -900,9 +913,10 @@
         ' 轮 · ' + scores.join(' : ');
       editMatch.hidden = rounds.length > 0 && !matchFinished;
       editMatch.disabled = !matchFinished && !idle;
-      editMatch.textContent = matchFinished ? '新比赛' : '设置';
+      editMatch.textContent = matchFinished ? '开始新对局' : '设置';
       endButton.hidden = matchFinished;
       endButton.disabled = !idle;
+      newMatchButton.hidden = matchFinished;
       matchHistoryButton.hidden = !matchFinished || rounds.length === 0;
       resetButton.hidden = matchFinished || idle;
       editLastRoundButton.disabled = !canEditLastRound();
@@ -1817,7 +1831,7 @@
       showPage(historyBack.page, historyBack.button);
     });
 
-    function dropDeletedMatch(id) {
+    function dropDeletedMatch(id, {openSetup = false} = {}) {
       if (id !== matchId) return;
       matchId = undefined;
       scrambleRequest++;
@@ -1832,7 +1846,13 @@
         if (handicapDialog.open) handicapDialog.close();
         if (deleteRoundDialog.open) deleteRoundDialog.close();
         if (editRoundDialog.open) editRoundDialog.close();
-        showPage(homePage, homePlay);
+        if (discardMatchDialog.open) discardMatchDialog.close();
+        if (openSetup) {
+          loadSetup();
+          showPage(setup, fields[0].profile);
+        } else {
+          showPage(homePage, homePlay);
+        }
       }
     }
 
@@ -2019,6 +2039,29 @@
 
     endButton.addEventListener('click', () => {
       if (!matchFinished && isRoundIdle() && saveResults(rounds, scores, 'manual')) finishMatch('manual');
+    });
+
+    newMatchButton.addEventListener('click', () => {
+      if (currentPage !== board || !hasOpenMatch()) return;
+      discardMatchError.hidden = true;
+      discardMatchDialog.showModal();
+    });
+    document.querySelector('#cancel-discard-match').addEventListener('click', () => discardMatchDialog.close());
+    discardMatchDialog.addEventListener('close', () => {
+      if (currentPage === board && hasOpenMatch()) {
+        (board.classList.contains('side-by-side') ? newMatchButton : boardOptions).focus();
+      }
+    });
+    document.querySelector('#confirm-discard-match').addEventListener('click', () => {
+      if (!discardMatchDialog.open || currentPage !== board || !hasOpenMatch()) return;
+      const id = matchId;
+      try {
+        localStorage.removeItem(historyKeyPrefix + id);
+      } catch {
+        discardMatchError.hidden = false;
+        return;
+      }
+      dropDeletedMatch(id, {openSetup: true});
     });
 
     roundHandicapButton.addEventListener('click', () => {
