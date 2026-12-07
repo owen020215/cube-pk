@@ -384,6 +384,7 @@
           ]);
           const renderer = new ExperimentalSVGAnimator(kpuzzle, svg);
           renderer.drawPattern(kpuzzle.defaultPattern().applyAlg(alg));
+          if (puzzle === '3x3x3') renderer.svgElement.querySelector('.hint-facelet')?.remove();
           const image = 'data:image/svg+xml;charset=utf-8,' +
             encodeURIComponent(new XMLSerializer().serializeToString(renderer.svgElement));
           return {formula: alg.toString(), image};
