@@ -193,6 +193,10 @@
     }
     .history-round summary { cursor: pointer; padding-block: 4px }
     .history-round p { margin: 8px 0 0 }
+    .demo-only { display: none }
+    body[data-demo] .demo-only { display: inline }
+    .demo-note { color: #ffd095 }
+    .demo-note a { color: inherit; white-space: nowrap }
   </style>
 </head>
 <body>
@@ -204,6 +208,9 @@
         <button id="open-history" type="button">历史战绩</button>
       </div>
     </div>
+    <p id="demo-note" class="demo-note history-meta" hidden>
+      演示数据独立保存。<a href="./">返回正式版</a>
+    </p>
     <form id="match-setup">
       <div class="columns">
         <fieldset>
@@ -259,7 +266,7 @@
   </section>
   <section id="stats" aria-labelledby="stats-title" hidden>
     <div class="page-heading">
-      <h1 id="stats-title">个人成绩</h1>
+      <h1 id="stats-title">个人成绩 <small class="demo-only demo-note">演示</small></h1>
       <button id="close-stats" type="button">返回</button>
     </div>
     <div class="columns" id="stats-filters">
@@ -629,9 +636,11 @@
     };
     const events = Object.keys(puzzlesByEvent);
     const cubingBase = 'https://cdn.cubing.net/v0/js/cubing/';
-    const storageKey = 'cube-pk.match-setup.v1';
-    const historyKeyPrefix = 'cube-pk.history.match.v1.';
-    const statsResetPrefix = 'cube-pk.stats-reset.v1.';
+    const demoMode = new URLSearchParams(location.search).get('demo') === '1';
+    const storagePrefix = demoMode ? 'cube-pk.demo.' : 'cube-pk.';
+    const storageKey = storagePrefix + 'match-setup.v1';
+    const historyKeyPrefix = storagePrefix + 'history.match.v1.';
+    const statsResetPrefix = storagePrefix + 'stats-reset.v1.';
     const setup = document.querySelector('#setup');
     const historyPage = document.querySelector('#history');
     const historyList = document.querySelector('#history-list');
@@ -674,6 +683,116 @@
       event: fieldset.querySelector('.event-select'),
       guest: index === 0 ? '选手 A' : '选手 B'
     }));
+
+    function seedDemoData() {
+      const seedKey = storagePrefix + 'seed.v1';
+      if (localStorage.getItem(seedKey)) return;
+
+      const names = ['林一', 'Mia', 'Kai', 'Nina', 'Leo'];
+      const speedFactors = [0.88, 1.13, 0.96, 1.04, 1.23];
+      const eventData = {
+        '二阶': [560, "R U' F2 R' U F' U2 R2 F U'"],
+        '三阶': [2370, "R2 F' U2 L2 B' U' R U2 F2 D2 B U' L' R F2 D R'"],
+        '三阶单手': [3710, "R2 F' U2 L2 B' U' R U2 F2 D2 B U' L' R F2 D R'"],
+        '四阶': [6950, "Rw U2 Fw' B2 L' Uw2 R F2 D' Rw2 U' Lw2 F D2 R'"],
+        '金字塔': [1140, "U L' R B U' R' L B' u l' r"],
+        '斜转': [1280, "R U' B L R' U B' L' R'"],
+        'SQ‑1': [3890, "(0, -1) / (4, -5) / (-1, -1) / (-3, 0) / (0, 3) / (-5, -2) / (2, 0) / (0, 3) / (-5, 0) / (2, 2) / (4, 0) / (3, -2)"],
+        'FTO': [6270, "L D' L R L' B R' L BR R B BR' D' L B D' R' BR' D' R BL U R' BL' B' D' U'"]
+      };
+      const matchups = [
+        [0, '三阶', 1, '三阶'],
+        [0, '三阶单手', 2, 'FTO'],
+        [2, 'FTO', 1, '三阶'],
+        [1, '二阶', 3, '二阶'],
+        [0, '四阶', 3, 'SQ‑1'],
+        [3, '金字塔', 1, '斜转'],
+        [2, 'SQ‑1', 0, '三阶'],
+        [3, '四阶', 2, '金字塔']
+      ];
+      let seed = 92541;
+      const random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      const regularCount = 96;
+      const start = Date.now() - (regularCount + 1) * 43200000;
+      for (let index = 0; index <= regularCount; index++) {
+        const smallSample = index === regularCount;
+        const [a, eventA, b, eventB] = smallSample
+          ? [4, '三阶', 0, '三阶'] : matchups[index % matchups.length];
+        const sides = [a, b];
+        const selectedEvents = [eventA, eventB];
+        const startedAt = start + index * 43200000;
+        const target = index % 4 === 0 && !smallSample ? 5 : null;
+        const naturalA = eventData[eventA][0] * speedFactors[a];
+        const naturalB = eventData[eventB][0] * speedFactors[b];
+        const handicap = index % 3 === 0
+          ? {side: naturalA <= naturalB ? 0 : 1, time: Math.round(Math.abs(naturalA - naturalB) * 0.85)}
+          : {side: 0, time: 0};
+        const scores = [0, 0];
+        const rounds = [];
+        let endedBy = null;
+        for (let turn = 0; turn < (smallSample ? 7 : 12); turn++) {
+          const hasOverride = turn > 0 && (index + turn) % 13 === 0;
+          const tie = !smallSample && index % 10 === 0 && turn === 1;
+          const doubleDnf = index % 17 === 0 && turn === 2;
+          const results = selectedEvents.map((event, side) => {
+            const [pace, scramble] = eventData[event];
+            const trend = 1.1 - 0.22 * index / regularCount;
+            const measured = Math.round(pace * speedFactors[sides[side]] * trend *
+              (0.80 + random() * 0.40) * (random() < 0.06 ? 1.55 : 1));
+            const draw = random();
+            const penalty = doubleDnf || (!smallSample && draw < 0.045) ? 'dnf'
+              : draw < 0.13 ? 'plus2' : 'none';
+            const added = hasOverride ? (side === index % 2 ? 250 : 0) : side === handicap.side ? handicap.time : 0;
+            return {scramble, measured, penalty, handicap: added};
+          });
+          if (tie) {
+            for (const item of results) Object.assign(item, {
+              measured: results[0].measured, penalty: 'none', handicap: 0
+            });
+          }
+          for (const result of results) {
+            result.adjusted = result.penalty === 'dnf' ? null : solveTime(result) + result.handicap;
+          }
+          const winner = winnerOf(results);
+          if (winner !== null) scores[winner]++;
+          rounds.push({results, winner, confirmedAt: startedAt + (turn + 1) * 160000});
+          if (target !== null && scores.includes(target)) {
+            endedBy = 'target';
+            break;
+          }
+        }
+        if (!endedBy && index % 19 !== 0) endedBy = 'manual';
+        const id = 'sample-' + index;
+        const record = {
+          id, startedAt, endedAt: endedBy ? rounds.at(-1).confirmedAt + 2000 : null, endedBy,
+          players: sides.map((side, position) => ({
+            name: names[side], profile: names[side], event: selectedEvents[position]
+          })),
+          target, handicap, scores, rounds
+        };
+        localStorage.setItem(historyKeyPrefix + id, JSON.stringify(record));
+      }
+      if (!localStorage.getItem(storageKey)) {
+        localStorage.setItem(storageKey, JSON.stringify({
+          profiles: names, names: names.slice(0, 2), events: ['三阶', '三阶']
+        }));
+      }
+      localStorage.setItem(seedKey, '1');
+    }
+
+    if (demoMode) {
+      document.body.setAttribute('data-demo', '');
+      const note = document.querySelector('#demo-note');
+      note.hidden = false;
+      try {
+        seedDemoData();
+      } catch {
+        note.prepend('演示战绩加载不完整，请检查浏览器存储空间。');
+      }
+    }
 
     let saved;
     try {
@@ -1004,7 +1123,7 @@
       historyList.hidden = true;
       historyEmpty.hidden = true;
       historyDetail.hidden = false;
-      historyTitle.textContent = '逐轮战绩';
+      historyTitle.textContent = demoMode ? '逐轮战绩 · 演示' : '逐轮战绩';
       closeHistoryButton.textContent = '返回列表';
       historyDetail.replaceChildren(
         historyElement('h2', historyOpponentNames(record) + ' · ' + record.scores.join(' : ')),
@@ -1032,7 +1151,7 @@
     }
 
     function showHistoryList() {
-      historyTitle.textContent = '历史战绩';
+      historyTitle.textContent = demoMode ? '历史战绩 · 演示' : '历史战绩';
       closeHistoryButton.textContent = '返回';
       historyDetail.hidden = true;
       historyList.hidden = false;
@@ -1343,8 +1462,8 @@
         player.penalty.setAttribute('aria-label', name + ' 罚时');
       }
       board.classList.toggle('side-by-side', match.layout === 'side-by-side');
-      document.querySelector('#goal-summary').textContent = match.target === null
-        ? '无目标分' : '先到 ' + match.target + ' 分';
+      document.querySelector('#goal-summary').textContent = (demoMode ? '演示 · ' : '') +
+        (match.target === null ? '无目标分' : '先到 ' + match.target + ' 分');
       setup.hidden = true;
       board.hidden = false;
       startMatch();
