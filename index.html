@@ -660,7 +660,7 @@
       <div id="round-result" class="result" role="status" hidden></div>
       <div id="board-actions" class="actions">
         <button id="edit-match" type="button">设置</button>
-        <button id="round-handicap" type="button">本轮让秒</button>
+        <button id="round-handicap" type="button">修改让秒</button>
         <button id="next-scramble" type="button">新打乱</button>
         <button id="edit-last-round" type="button">修改上一把</button>
         <button id="delete-last-round" type="button" class="danger">删掉上一把</button>
@@ -722,17 +722,18 @@
       <button id="confirm-delete-round" type="button" class="danger">删掉这轮</button>
     </div>
   </dialog>
-  <dialog id="handicap-dialog" aria-labelledby="handicap-title">
+  <dialog id="handicap-dialog" aria-labelledby="handicap-title" aria-describedby="handicap-scope">
     <form id="handicap-form">
       <div class="page-title">
         <button class="home-nav" type="button" aria-label="返回首页" title="返回首页"></button>
-        <h2 id="handicap-title">本轮让秒</h2>
+        <h2 id="handicap-title">修改让秒</h2>
       </div>
+      <p id="handicap-scope">从本轮起生效，沿用至本场结束。</p>
       <label>加时选手<select id="round-handicap-side"></select></label>
       <label>秒数<input id="round-handicap-seconds" type="number" min="0" step="0.01" inputmode="decimal" required></label>
       <div class="actions">
         <button id="cancel-handicap" type="button">取消</button>
-        <button type="submit" class="primary">应用到本轮</button>
+        <button type="submit" class="primary">应用</button>
       </div>
     </form>
   </dialog>
@@ -780,7 +781,7 @@
     let scores = [0, 0];
     let matchEndedBy = null;
     let matchFinished = false;
-    let roundHandicap = {side: 0, time: 0};
+    let activeHandicap = {side: 0, time: 0};
     let matchId;
     let matchStartedAt;
     let renderedStatsRounds;
@@ -853,7 +854,7 @@
         scramble: player.scrambleCode.textContent,
         measured: Math.floor(player.elapsed / 10),
         penalty: 'none',
-        handicap: roundHandicap.side === index ? roundHandicap.time : 0
+        handicap: activeHandicap.side === index ? activeHandicap.time : 0
       });
     }
 
@@ -923,9 +924,6 @@
       deleteLastRoundButton.disabled = !canEditLastRound();
       roundHandicapButton.hidden = matchFinished;
       roundHandicapButton.disabled = !idle;
-      roundHandicapButton.textContent = roundHandicap.time
-        ? playerName(roundHandicap.side) + ' +' + formatTime(roundHandicap.time) + ' 秒'
-        : '本轮让秒';
       nextScramble.hidden = matchFinished || scrambleState === 'error';
       nextScramble.disabled = scrambleState === 'loading' || !idle;
       retryRound.hidden = matchFinished || (!unsaved && scrambleState !== 'error');
@@ -1916,7 +1914,7 @@
       scores = [0, 0];
       matchFinished = false;
       matchEndedBy = null;
-      roundHandicap = match.handicap;
+      activeHandicap = match.handicap;
       roundResult.hidden = true;
       loadScrambles();
     }
@@ -1953,7 +1951,6 @@
       if (reachedTarget) {
         finishMatch('target');
       } else {
-        roundHandicap = match.handicap;
         loadScrambles();
       }
     }
@@ -1981,7 +1978,6 @@
       } else if (wasFinished) {
         matchFinished = false;
         matchEndedBy = null;
-        roundHandicap = match.handicap;
         loadScrambles();
       } else {
         roundResult.hidden = true;
@@ -2069,8 +2065,8 @@
       handicapSide.replaceChildren(...players.map((_, index) => new Option(
         '给 ' + playerName(index) + ' 加时', String(index)
       )));
-      handicapSide.value = String(roundHandicap.side);
-      handicapSeconds.value = formatTime(roundHandicap.time);
+      handicapSide.value = String(activeHandicap.side);
+      handicapSeconds.value = formatTime(activeHandicap.time);
       handicapSeconds.setCustomValidity('');
       handicapDialog.showModal();
     });
@@ -2080,7 +2076,7 @@
       if (!isRoundIdle() || matchFinished) return;
       const handicap = getHandicap(handicapSide, handicapSeconds);
       if (!handicap) return;
-      roundHandicap = handicap;
+      activeHandicap = handicap;
       handicapDialog.close();
       render(performance.now());
     });
