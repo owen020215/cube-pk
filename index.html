@@ -154,6 +154,23 @@
     .metrics div { padding: 12px; border-radius: 10px; background: #192840 }
     .metrics dt { font-size: .875rem; color: #e0e9f6 }
     .metrics dd { margin: 4px 0 0; font-weight: 750; font-variant-numeric: tabular-nums }
+    .stats-panel { margin: 16px 0; padding: 12px; border-radius: 10px; background: #192840 }
+    .stats-panel h2 { margin: 0 0 8px; font-size: 1.1rem }
+    .trend-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0; font-size: .875rem }
+    .trend-legend span::before { content: ''; display: inline-block; width: 16px; margin-right: 6px; vertical-align: middle; border-top: 2px solid }
+    .trend-single { color: #9dcaff }
+    .trend-ao5 { color: #8ce7a8 }
+    .trend-legend .trend-ao5::before { border-top-style: dashed }
+    #trend-plot svg { display: block; width: 100%; height: auto; font-size: 11px }
+    .trend-axis { fill: #e0e9f6 }
+    .trend-grid { stroke: #59708a; stroke-width: .6 }
+    .trend-line { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round }
+    .trend-line.trend-ao5 { stroke-dasharray: 5 3 }
+    .trend-point { fill: currentColor }
+    .stats-panel p { margin: 8px 0 0 }
+    .average-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+    .average-table th, .average-table td { padding: 8px 4px; border-bottom: 1px solid #40516a; text-align: right }
+    .average-table th:first-child { text-align: left }
     .danger { color: #ffd7d7; background: #462b32; border-color: #a76269 }
     .history-list { display: grid; gap: 8px; padding: 0; list-style: none }
     .history-list button {
@@ -251,6 +268,19 @@
     </div>
     <p id="stats-message" class="history-meta" role="status"></p>
     <dl class="metrics" id="stats-values"></dl>
+    <section id="stats-trend" class="stats-panel" aria-labelledby="trend-title" hidden>
+      <h2 id="trend-title">成绩走势</h2>
+      <div class="trend-legend"><span class="trend-single">单次成绩</span><span class="trend-ao5">滚动 Ao5</span></div>
+      <div id="trend-plot"></div>
+      <p id="trend-note" class="history-meta"></p>
+    </section>
+    <section id="stats-averages" class="stats-panel" aria-labelledby="average-title" hidden>
+      <h2 id="average-title">滚动平均</h2>
+      <table class="average-table">
+        <thead><tr><th scope="col">项目</th><th scope="col">最近</th><th scope="col">最佳</th></tr></thead>
+        <tbody id="average-rows"></tbody>
+      </table>
+    </section>
     <button id="clear-stats" class="danger" type="button" hidden>清空该项目成绩</button>
   </section>
   <dialog id="clear-stats-dialog" aria-labelledby="clear-stats-title" aria-describedby="clear-stats-description">
@@ -398,8 +428,10 @@
       return times.length < 5 ? null : trimmedTime(times, Math.ceil(times.length * 0.05));
     }
 
-    function rollingAverage(times, size) {
-      return times.length < size ? null : trimmedTime(times.slice(-size), 1);
+    function rollingTimes(times, size) {
+      const trim = Math.ceil(size * 0.05);
+      return times.map((_, index) => index + 1 < size ? null
+        : trimmedTime(times.slice(index + 1 - size, index + 1), trim));
     }
 
     function displayStat(time) {
@@ -615,6 +647,11 @@
     const statsEvent = document.querySelector('#stats-event');
     const statsMessage = document.querySelector('#stats-message');
     const statsValues = document.querySelector('#stats-values');
+    const statsTrend = document.querySelector('#stats-trend');
+    const trendPlot = document.querySelector('#trend-plot');
+    const trendNote = document.querySelector('#trend-note');
+    const statsAverages = document.querySelector('#stats-averages');
+    const averageRows = document.querySelector('#average-rows');
     const clearStatsButton = document.querySelector('#clear-stats');
     const clearStatsDialog = document.querySelector('#clear-stats-dialog');
     const clearStatsDescription = document.querySelector('#clear-stats-description');
@@ -715,14 +752,21 @@
     function profilePerformance(records, profile, event) {
       const clearedAt = Number(localStorage.getItem(statsResetKey(profile, event))) || 0;
       const attempts = [];
+      const matchMedians = [];
       let wins = 0, losses = 0, draws = 0;
       for (const record of records) {
         const side = record.players.findIndex(player => player.profile === profile && player.event === event);
         if (side === -1) continue;
+        const matchTimes = [];
         for (const round of record.rounds) {
           const at = round.confirmedAt ?? record.startedAt;
-          if (!clearedAt || at > clearedAt) attempts.push({time: solveTime(round.results[side]), at});
+          if (!clearedAt || at > clearedAt) {
+            const time = solveTime(round.results[side]);
+            attempts.push({time, at});
+            matchTimes.push(time);
+          }
         }
+        if (matchTimes.length) matchMedians.push(medianTime(matchTimes));
         if (record.endedAt && (!clearedAt || record.startedAt > clearedAt)) {
           const own = record.scores[side];
           const opponent = record.scores[1 - side];
@@ -733,12 +777,95 @@
       }
       return {
         times: attempts.sort((a, b) => a.at - b.at).map(attempt => attempt.time),
+        meanMatch: matchMedians.length
+          ? matchMedians.reduce((total, time) => total + time, 0) / matchMedians.length : null,
         wins, losses, draws, clearedAt
       };
     }
 
+    function chartElement(tag, attributes, content) {
+      const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+      if (content !== undefined) element.textContent = content;
+      return element;
+    }
+
+    function renderTrend(times, ao5) {
+      trendPlot.replaceChildren();
+      statsTrend.hidden = times.length === 0;
+      if (!times.length) return;
+      const valid = times.filter(Number.isFinite);
+      if (!valid.length) {
+        trendNote.textContent = '目前的 ' + times.length + ' 次成绩都是 DNF，没有可绘制的用时。';
+        return;
+      }
+      const low = valid.reduce((min, time) => Math.min(min, time), Infinity);
+      const high = valid.reduce((max, time) => Math.max(max, time), 0);
+      const labelStep = Math.max(1, Math.ceil((high - low) / 4));
+      const bottomTime = Math.max(0, Math.floor(low / labelStep) * labelStep -
+        (low === high ? 2 * labelStep : 0));
+      const topTime = Math.max(bottomTime + 4 * labelStep, Math.ceil(high / labelStep) * labelStep);
+      const left = 50, right = 346, top = 10, bottom = 155;
+      const x = index => times.length === 1 ? (left + right) / 2
+        : left + index * (right - left) / (times.length - 1);
+      const y = time => bottom - (time - bottomTime) * (bottom - top) / (topTime - bottomTime);
+      const svg = chartElement('svg', {
+        viewBox: '0 0 360 184', role: 'img', 'aria-label': '单次成绩和滚动 Ao5 折线图，纵轴为秒数，横轴为还原次数'
+      });
+      const axes = {class: 'trend-axis'};
+      for (let tick = 0; tick <= 4; tick++) {
+        const time = Math.round(bottomTime + tick * (topTime - bottomTime) / 4);
+        const label = (time / 100).toLocaleString('zh-CN', {maximumFractionDigits: 2, useGrouping: false});
+        svg.append(
+          chartElement('line', {x1: left, x2: right, y1: y(time), y2: y(time), class: 'trend-grid'}),
+          chartElement('text', {...axes, x: left - 5, y: y(time) + 4, 'text-anchor': 'end'}, label)
+        );
+      }
+      for (const index of new Set([0, Math.floor((times.length - 1) / 2), times.length - 1])) {
+        svg.append(chartElement('text', {...axes, x: x(index), y: bottom + 17, 'text-anchor': 'middle'}, index + 1));
+      }
+      for (const [values, style] of [[times, 'trend-single'], [ao5, 'trend-ao5']]) {
+        const points = [];
+        for (const [index, time] of values.entries()) {
+          if (!Number.isFinite(time)) continue;
+          const linked = Number.isFinite(values[index - 1]);
+          points.push((linked ? 'L' : 'M') + x(index).toFixed(2) + ' ' + y(time).toFixed(2));
+          if (!linked && !Number.isFinite(values[index + 1])) {
+            svg.append(chartElement('circle', {cx: x(index), cy: y(time), r: 2.4, class: 'trend-point ' + style}));
+          }
+        }
+        if (points.length) svg.append(chartElement('path', {d: points.join(' '), class: 'trend-line ' + style}));
+      }
+      trendPlot.append(svg);
+      trendNote.textContent = '纵轴为秒数，横轴为成绩顺序。' +
+        (times.length < 5 ? '满 5 次后开始显示 Ao5。' : '') +
+        (valid.length < times.length ? 'DNF 在图上留空，仍计入 Ao5。' : '');
+    }
+
+    function renderRollingAverages(times) {
+      averageRows.replaceChildren();
+      statsAverages.hidden = false;
+      let ao5;
+      for (const size of [5, 12, 25, 50]) {
+        const values = rollingTimes(times, size);
+        if (size === 5) ao5 = values;
+        const best = values.slice(size - 1).reduce((fastest, time) => Math.min(fastest, time), Infinity);
+        const row = document.createElement('tr');
+        const label = historyElement('th', 'Ao' + size);
+        label.scope = 'row';
+        row.append(label,
+          historyElement('td', displayStat(values.at(-1) ?? null)),
+          historyElement('td', displayStat(times.length < size ? null : best))
+        );
+        averageRows.append(row);
+      }
+      renderTrend(times, ao5);
+    }
+
     function showPersonalStats() {
       statsValues.replaceChildren();
+      statsTrend.hidden = true;
+      statsAverages.hidden = true;
       statsFilters.hidden = profiles.length === 0;
       clearStatsButton.hidden = profiles.length === 0;
       clearStatsButton.disabled = true;
@@ -753,7 +880,7 @@
         statsMessage.textContent = '无法读取本地战绩。';
         return;
       }
-      const {times, wins, losses, draws, clearedAt} = performance;
+      const {times, meanMatch, wins, losses, draws, clearedAt} = performance;
       const valid = times.filter(Number.isFinite);
       const best = valid.reduce((fastest, time) => Math.min(fastest, time), Infinity);
       const completed = wins + losses + draws;
@@ -766,8 +893,7 @@
         ['最快单次', displayStat(valid.length ? best : null)],
         ['中位数', displayStat(medianTime(times))],
         ['平均用时（截尾）', displayStat(sessionAverage(times))],
-        ['最近 Ao5', displayStat(rollingAverage(times, 5))],
-        ['最近 Ao12', displayStat(rollingAverage(times, 12))],
+        ['Mean Match（各场中位数的平均）', displayStat(meanMatch)],
         ['已结束 PK', wins + ' 胜 · ' + losses + ' 负 · ' + draws + ' 平'],
         ['胜率', completed ? (100 * wins / completed).toFixed(1) + '%' : '—']
       ];
@@ -776,6 +902,7 @@
         item.append(historyElement('dt', label), historyElement('dd', value));
         statsValues.append(item);
       }
+      renderRollingAverages(times);
     }
 
     openStatsButton.addEventListener('click', () => {
